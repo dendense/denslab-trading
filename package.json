@@ -1,0 +1,11 @@
+{
+  "name": "denslab-trading",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Dashboard analisa teknikal lokal (data publik Bybit) dengan BBMA OA dan paper trading. Entry tetap manual.",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node server.js",
+    "test": "node test/paper.test.js"
+  }
+}

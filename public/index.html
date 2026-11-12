@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="id" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Denslab Trading</title>
+<style>
+  /* ===== Flat design tokens: tanpa border, bayangan, atau gradien. Kedalaman = lapisan warna solid. ===== */
+  :root, :root[data-theme="dark"] {
+    --bg:#0d0f13; --s1:#14171d; --s2:#1b1f27; --s3:#262b36; --text:#e8ebf0; --muted:#8a93a3;
+    --up:#2ebd85; --down:#f6465d; --warn:#f0b90b; --accent:#3b82f6; --on-accent:#ffffff;
+  }
+  :root[data-theme="light"] {
+    --bg:#e9ecf1; --s1:#ffffff; --s2:#f1f3f7; --s3:#e2e6ed; --text:#181c23; --muted:#667085;
+    --up:#0e9f6e; --down:#e0314a; --warn:#b7791f; --accent:#2563eb; --on-accent:#ffffff;
+  }
+  * { box-sizing:border-box; }
+  html { color-scheme:dark; } :root[data-theme="light"] { color-scheme:light; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; -webkit-font-smoothing:antialiased; }
+  ::-webkit-scrollbar { width:8px; height:8px; } ::-webkit-scrollbar-thumb { background:var(--s3); border-radius:4px; } ::-webkit-scrollbar-track { background:transparent; }
+  .pos { color:var(--up); } .neg { color:var(--down); } .w { color:var(--warn); } .muted { color:var(--muted); }
+  .num { font-variant-numeric:tabular-nums; }
+
+  /* ===== Kontrol ===== */
+  button, input { font:inherit; color:var(--text); border:0; outline:0; }
+  button { background:var(--s2); border-radius:6px; padding:7px 12px; cursor:pointer; transition:background .15s, color .15s, transform .08s; }
+  button:hover:not(:disabled) { background:var(--s3); }
+  button:active:not(:disabled) { transform:scale(.96); }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.on { background:var(--accent); color:var(--on-accent); }
+  button.primary { background:var(--accent); color:var(--on-accent); font-weight:600; } button.primary:hover:not(:disabled) { background:var(--accent); filter:brightness(1.12); }
+  button.danger:hover:not(:disabled) { background:var(--down); color:#fff; }
+  button:focus-visible, input:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  input { background:var(--s2); border-radius:6px; padding:7px 10px; transition:background .15s; }
+  input:hover { background:var(--s3); } input:focus { background:var(--s3); }
+  input[type=number] { width:84px; }
+  .seg { display:inline-flex; gap:2px; background:var(--s2); border-radius:8px; padding:3px; }
+  .seg button { background:transparent; padding:5px 11px; border-radius:6px; color:var(--muted); }
+  .seg button:hover:not(:disabled):not(.on) { background:var(--s3); color:var(--text); }
+  .seg button.on { background:var(--accent); color:var(--on-accent); }
+  .seg.full { display:flex; } .seg.full button { flex:1; }
+  .chip { display:inline-block; padding:1px 8px; border-radius:4px; font-size:11px; font-weight:600; background:var(--s3); color:var(--muted); }
+  .chip.pos { background:color-mix(in srgb, var(--up) 18%, transparent); color:var(--up); }
+  .chip.neg { background:color-mix(in srgb, var(--down) 18%, transparent); color:var(--down); }
+  .chip.w { background:color-mix(in srgb, var(--warn) 18%, transparent); color:var(--warn); }
+  kbd { background:var(--s3); border-radius:4px; padding:0 6px; font:11px ui-monospace,Menlo,monospace; color:var(--muted); }
+
+  /* ===== Header ===== */
+  header.top { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:10px 12px; background:var(--s1); }
+  @media (max-width:960px) { header.top { position:static; } }
+  .brand { display:flex; align-items:center; gap:8px; font-weight:700; font-size:15px; margin-right:6px; }
+  .live { width:9px; height:9px; border-radius:50%; background:var(--muted); }
+  .live.ok { background:var(--up); animation:pulse 2s infinite; } .live.bad { background:var(--down); }
+  @keyframes pulse { 0%,100% { opacity:1; } 50% { opacity:.35; } }
+  #search { width:150px; } #search::placeholder { color:var(--muted); }
+  .sessions { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; font-size:12px; }
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; background:var(--s2); color:var(--muted); }
+  .pill i { width:7px; height:7px; border-radius:50%; background:var(--s3); } .pill.open { color:var(--text); } .pill.open i { background:var(--up); }
+
+  /* ===== Layout ===== */
+  main { display:grid; grid-template-columns:minmax(0,1fr) var(--side, 350px); gap:10px; padding:10px; }
+  main.focus { grid-template-columns:minmax(0,1fr); } main.focus #side { display:none; }
+  @media (max-width:960px) { main { grid-template-columns:minmax(0,1fr); } }
+  .card { background:var(--s1); border-radius:10px; padding:14px; }
+  .block { background:var(--s2); border-radius:8px; padding:10px 12px; margin-top:10px; }
+  h3 { margin:14px 0 6px; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  .block h3:first-child, .pane > h3:first-child { margin-top:2px; }
+
+  /* ===== Chart ===== */
+  .chart-top { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; flex-wrap:wrap; }
+  .ctl { display:flex; gap:6px; flex:none; }
+  .ttl { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; }
+  #symLabel { font-size:15px; font-weight:700; color:var(--muted); } #price { font-size:26px; font-weight:700; border-radius:4px; padding:0 4px; margin:0 -4px; }
+  #chg { font-size:13px; font-weight:600; }
+  .flash-up { animation:fu .7s; } .flash-down { animation:fd .7s; }
+  @keyframes fu { from { background:color-mix(in srgb, var(--up) 35%, transparent); } to { background:transparent; } }
+  @keyframes fd { from { background:color-mix(in srgb, var(--down) 35%, transparent); } to { background:transparent; } }
+  .wrap { position:relative; }
+  #chart { height:clamp(380px, calc(100vh - 215px), 980px); transition:opacity .2s; }
+  main.focus #chart { height:clamp(420px, calc(100vh - 195px), 1100px); }
+  .wrap.loading #chart { opacity:.35; }
+  #loading { position:absolute; inset:0; display:none; align-items:center; justify-content:center; z-index:4; pointer-events:none; }
+  .wrap.loading #loading { display:flex; }
+  .spin { width:30px; height:30px; border-radius:50%; border:4px solid var(--s3); border-top-color:var(--accent); animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  #legend { position:absolute; top:6px; left:8px; z-index:3; pointer-events:none; display:flex; gap:10px; font-size:12px; flex-wrap:wrap; font-variant-numeric:tabular-nums; background:color-mix(in srgb, var(--s1) 80%, transparent); border-radius:4px; padding:2px 6px; }
+  #legend span b { font-weight:500; color:var(--muted); margin-right:3px; }
+  #chartCard:fullscreen { border-radius:0; padding:12px; overflow:auto; }
+  #chartCard:fullscreen #chart { height:calc(100vh - 100px); }
+
+  /* ===== Sidebar ===== */
+  #side { position:sticky; top:calc(var(--hdr, 62px) + 10px); align-self:start; max-height:calc(100vh - var(--hdr, 62px) - 20px); overflow-y:auto; }
+  @media (max-width:960px) { #side { position:static; max-height:none; } }
+  .bias { font-size:22px; font-weight:800; letter-spacing:.01em; transition:color .2s; }
+  .bias.up { color:var(--up); } .bias.down { color:var(--down); } .bias.flat { color:var(--muted); }
+  .meter { height:6px; background:var(--s3); border-radius:3px; position:relative; margin:10px 0 8px; }
+  .meter::before { content:""; position:absolute; left:50%; top:-3px; width:2px; height:12px; background:var(--muted); opacity:.5; }
+  .meter i { position:absolute; top:-4px; width:6px; height:14px; background:var(--text); border-radius:2px; transform:translateX(-3px); transition:left .4s; }
+  .pane { display:none; animation:fadein .18s; } .pane.show { display:block; }
+  @keyframes fadein { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:none; } }
+  ul { margin:0; padding:0; list-style:none; } li { padding:4px 0; display:flex; justify-content:space-between; gap:8px; }
+  table { width:100%; border-collapse:collapse; } td { padding:3px 0; } td:last-child { text-align:right; font-variant-numeric:tabular-nums; }
+  .note { color:var(--muted); font-size:12px; margin-top:4px; }
+
+  /* ===== Paper trading ===== */
+  #paper { margin:0 10px 10px; }
+  #pHead { display:flex; align-items:center; gap:10px; cursor:pointer; user-select:none; }
+  #pHead h2 { margin:0; font-size:15px; } #chev { color:var(--muted); transition:transform .2s; }
+  #paper.collapsed #pBody { display:none; } #paper.collapsed #chev { transform:rotate(-90deg); }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:8px; margin:12px 0; }
+  .tile { background:var(--s2); border-radius:8px; padding:10px 12px; transition:background .15s; } .tile:hover { background:var(--s3); }
+  .tile .k { font-size:11px; color:var(--muted); } .tile .v { font-size:18px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .settings { display:flex; flex-wrap:wrap; gap:10px; align-items:center; font-size:12px; color:var(--muted); }
+  .settings label { display:flex; align-items:center; gap:6px; }
+  .scroll { overflow-x:auto; margin-top:10px; }
+  table.log { font-size:12px; min-width:860px; } table.log th { text-align:left; color:var(--muted); font-weight:500; padding:6px 10px 6px 6px; }
+  table.log td { text-align:left; padding:7px 10px 7px 6px; white-space:nowrap; } table.log td:last-child { text-align:left; }
+  table.log tbody tr { transition:background .12s; } table.log tbody tr:hover { background:var(--s2); }
+  table.log tbody tr.click { cursor:pointer; }
+  table.log button { padding:3px 10px; font-size:11px; }
+
+  /* ===== Toast ===== */
+  #toasts { position:fixed; right:14px; bottom:14px; display:flex; flex-direction:column; gap:8px; z-index:50; max-width:min(420px, calc(100vw - 28px)); }
+  .toast { background:var(--s3); color:var(--text); padding:10px 14px; border-radius:8px; border-left:4px solid var(--muted); font-size:13px; animation:slidein .2s; }
+  .toast.pos { border-left-color:var(--up); } .toast.neg { border-left-color:var(--down); } .toast.w { border-left-color:var(--warn); }
+  .toast.out { opacity:0; transform:translateX(12px); transition:.25s; }
+  @keyframes slidein { from { opacity:0; transform:translateX(16px); } to { opacity:1; transform:none; } }
+
+  footer { padding:6px 14px 26px; color:var(--muted); font-size:12px; }
+  footer p { margin:6px 0; }
+
+  /* ===== Responsif ===== */
+  body { padding-left:env(safe-area-inset-left); padding-right:env(safe-area-inset-right); }
+  @media (min-width:1600px) { :root { --side:390px; } main { gap:12px; padding:12px; } #paper { margin:0 12px 12px; } }
+  @media (max-width:1180px) { :root { --side:320px; } }
+  @media (max-width:960px) {
+    #panelBtn { display:none; }
+    #chart { height:clamp(340px, 62vh, 640px); }
+    #paper { margin:0 10px 10px; }
+  }
+  @supports (height:100dvh) { @media (max-width:960px) { #chart { height:clamp(340px, 62dvh, 640px); } } }
+  @media (max-height:520px) and (orientation:landscape) { #chart { height:clamp(240px, 78vh, 420px); } }
+
+  @media (max-width:720px) {
+    header.top { gap:8px; padding:8px 10px; }
+    .brand { order:1; flex:1; margin:0; }
+    #bbmaBtn { order:2; } #themeBtn { order:3; }
+    #symbols { order:4; width:100%; } #symbols button { flex:1; }
+    #tfs { order:5; flex:1; min-width:0; } #tfs button { padding:5px 7px; flex:1; } #search { order:6; width:92px; padding:7px 8px; }
+    .chart-top { flex-wrap:nowrap; align-items:flex-start; } .ttl { min-width:0; gap:4px 8px; } #fsBtn { flex:none; padding:6px 10px; }
+    .sessions { order:7; width:100%; margin-left:0; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+    .sessions::-webkit-scrollbar { display:none; } .pill { white-space:nowrap; flex:none; }
+    .seg { max-width:100%; overflow-x:auto; scrollbar-width:none; } .seg::-webkit-scrollbar { display:none; }
+    .seg button { white-space:nowrap; }
+    .card { padding:12px; border-radius:8px; }
+    #symLabel { font-size:13px; } #price { font-size:22px; }
+    #legend { font-size:11px; gap:6px; }
+    .tiles { grid-template-columns:repeat(2, 1fr); }
+    #pReset { margin-left:0; }
+    /* Tabel paper menjadi kartu per order */
+    .scroll { overflow:visible; }
+    table.log { min-width:0; display:block; } table.log thead { display:none; }
+    table.log tbody { display:grid; gap:8px; }
+    table.log tbody tr { display:grid; grid-template-columns:1fr 1fr; gap:2px 14px; background:var(--s2); border-radius:8px; padding:10px 12px; }
+    table.log td { display:flex; justify-content:space-between; gap:8px; padding:3px 0; white-space:normal; }
+    table.log td::before { content:attr(data-l); color:var(--muted); font-size:11px; }
+    table.log td[colspan] { grid-column:1 / -1; }
+    table.log td[data-l=""] { grid-column:1 / -1; justify-content:flex-end; }
+    table.log td[data-l=""]:has(button[hidden]) { display:none; }
+    #toasts { left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom)); max-width:none; }
+  }
+  /* Layar sentuh: target tap lebih besar, input 16px agar iOS tidak zoom otomatis */
+  @media (pointer:coarse) {
+    button, .seg button { min-height:38px; }
+    input { min-height:38px; font-size:16px; }
+    table.log button { min-height:34px; }
+    .kbd-hint { display:none; }
+  }
+  @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="live" id="live" title="Status koneksi data"></span>Denslab Trading</div>
+  <div class="seg" id="symbols"></div>
+  <input id="search" placeholder="Cari simbol" title="Ketik simbol lalu Enter (tombol /)" maxlength="20" autocomplete="off" spellcheck="false">
+  <div class="seg" id="tfs"></div>
+  <button id="bbmaBtn" title="Overlay BBMA OA: BB 20,2 + MA5/10 High-Low + EMA50 (tombol B)">BBMA OA</button>
+  <button id="themeBtn" title="Ganti tema gelap/terang (tombol T)">Tema</button>
+  <div class="sessions" id="sessions"></div>
+</header>
+
+<main>
+  <div class="card" id="chartCard">
+    <div class="chart-top">
+      <div class="ttl"><span id="symLabel">-</span><span id="price" class="num">-</span><span id="chg" class="num"></span><span id="biasChip" class="chip" hidden title="Bias teknikal (detail di panel analisis)"></span></div>
+      <div class="ctl">
+        <button id="panelBtn" title="Sembunyikan/tampilkan panel samping (tombol P)">Panel samping</button>
+        <button id="fsBtn" title="Chart layar penuh (tombol F, Esc untuk keluar)">Layar penuh</button>
+      </div>
+    </div>
+    <div class="wrap" id="wrap">
+      <div id="legend"></div>
+      <div id="loading"><div class="spin"></div></div>
+      <div id="chart"></div>
+    </div>
+  </div>
+
+  <aside class="card" id="side">
+    <div class="muted" style="font-size:11px;letter-spacing:.08em">BIAS TEKNIKAL</div>
+    <div class="bias flat" id="bias">-</div>
+    <div class="meter"><i id="needle" style="left:50%"></i></div>
+    <div class="muted" style="font-size:12px">Skor <span id="score">0</span> dari -6 s/d +6</div>
+    <div class="seg full" id="tabs" style="margin-top:12px">
+      <button data-t="setup">Setup</button>
+      <button data-t="level" id="tabLevel">Level</button>
+      <button data-t="data">Data</button>
+    </div>
+
+    <div class="pane" data-pane="setup">
+      <div class="block"><h3>BBMA OA</h3><div id="bbma" style="font-size:13px"></div></div>
+      <div class="block"><h3>Peringatan</h3><ul id="warnings"></ul></div>
+    </div>
+
+    <div class="pane" data-pane="level">
+      <div class="block"><h3>Rencana level (referensi)</h3><div id="plan" style="font-size:13px"></div></div>
+      <div class="block">
+        <h3>Ukuran posisi</h3>
+        <div class="settings">
+          <label>Modal $ <input id="bal" type="number" min="0" step="any" placeholder="100"></label>
+          <label>Risiko % <input id="rsk" type="number" min="0" step="any" value="1" style="width:64px"></label>
+        </div>
+        <div id="size" style="font-size:12px;margin-top:8px"></div>
+      </div>
+      <div class="block">
+        <h3>Order simulasi</h3>
+        <div style="display:flex;gap:8px;align-items:center">
+          <div class="seg" id="tpSeg" title="Target TP yang dipakai order"><button data-v="1">TP1</button><button data-v="2">TP2</button></div>
+          <button id="limitBtn" class="primary" disabled style="flex:1">Pasang limit entry</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="pane" data-pane="data">
+      <div class="block"><h3>Alasan skor</h3><ul id="reasons"></ul></div>
+      <div class="block"><h3>Indikator</h3><table id="ind"></table></div>
+      <div class="block"><h3>Level terdekat</h3><table id="lv"></table></div>
+      <div class="block"><h3>Jarak volatilitas (ATR)</h3><table id="atr"></table></div>
+    </div>
+  </aside>
+</main>
+
+<section class="card" id="paper">
+  <div id="pHead">
+    <span id="chev">▾</span><h2>Paper trading</h2><span class="chip">simulasi, tanpa uang asli</span>
+    <span class="chip" id="pBadge" hidden></span>
+  </div>
+  <div id="pBody">
+    <div class="tiles" id="pStats"></div>
+    <div class="settings">
+      <label>Modal awal $ <input id="pBal" type="number" min="0" step="any"></label>
+      <label>Leverage x <input id="pLev" type="number" min="1" max="100" step="any" style="width:64px"></label>
+      <label>Risiko/trade % <input id="pRsk" type="number" min="0" step="any" style="width:64px"></label>
+      <button id="pSave">Simpan</button>
+      <button id="pReset" class="danger" title="Hapus semua order dan log" style="margin-left:auto">Reset log</button>
+    </div>
+    <div class="seg" id="pTabs" style="margin-top:14px"><button data-v="active">Order aktif</button><button data-v="log">Log hasil</button></div>
+    <div class="scroll" id="pActiveBox"><table class="log" id="pActive"></table></div>
+    <div class="scroll" id="pLogBox"><table class="log" id="pLog"></table></div>
+    <div class="note" style="margin-top:10px">
+      Klik baris untuk membuka simbol dan timeframe order itu. Simulasi konservatif dari harga 1 menit Bybit: limit terisi saat harga menyentuh entry (mulai candle berikutnya); jika SL dan TP tersentuh dalam satu candle, SL dianggap lebih dulu; gap melewati SL keluar di harga open. Fee maker 0,02% dan taker 0,055% dihitung; funding dan slippage tidak. Server harus tetap berjalan agar order dipantau. Hasil simulasi tidak menjamin hasil di akun nyata.
+    </div>
+  </div>
+</section>
+
+<footer>
+  <p class="kbd-hint">Pintasan: <kbd>1</kbd>-<kbd>6</kbd> timeframe · <kbd>[</kbd> <kbd>]</kbd> simbol sebelumnya/berikutnya · <kbd>/</kbd> cari simbol · <kbd>B</kbd> BBMA · <kbd>P</kbd> panel samping · <kbd>F</kbd> layar penuh · <kbd>T</kbd> tema</p>
+  <p>Data: Bybit publik (kategori linear). XAUUSDT di Bybit bisa berbeda harga/spread dari XAUUSD Exness. NASDAQ memakai QQQUSDT (perpetual yang melacak ETF QQQ), bukan indeks NAS100/USTEC Exness: level harganya berbeda dan likuiditas bisa tipis di luar jam bursa AS. Ini alat bantu analisis teknikal berdasarkan perhitungan indikator, bukan nasihat keuangan atau jaminan hasil. Keputusan dan risiko sepenuhnya milikmu.</p>
+</footer>
+<div id="toasts"></div>
+<script src="vendor/lightweight-charts.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

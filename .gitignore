@@ -1,0 +1,20 @@
+# Data pribadi: order & log paper trading
+data/
+
+# Rahasia (server ini tidak butuh API key, tapi jaga-jaga jika ditambahkan nanti)
+.env
+.env.*
+!.env.example
+
+# Dependensi & artefak
+node_modules/
+*.log
+*.tmp
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Konfigurasi lokal alat bantu (bukan bagian aplikasi)
+.claude/
