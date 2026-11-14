@@ -2,10 +2,21 @@
   "name": "denslab-trading",
   "version": "0.1.0",
   "private": true,
-  "description": "Dashboard analisa teknikal lokal (data publik Bybit) dengan BBMA OA dan paper trading. Entry tetap manual.",
-  "engines": { "node": ">=18" },
+  "description": "Dashboard analisa teknikal lokal (data publik Bybit) dengan BBMA OA, paper trading, dan auto-trader futures opsional.",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "start": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node server.js",
-    "test": "node test/paper.test.js"
+    "test": "node test/paper.test.js && node test/risk.test.js",
+    "bot:backtest": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/backtest.js",
+    "bot:paper": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/autotrader.js run --mode paper",
+    "bot:demo": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/autotrader.js run --mode demo",
+    "bot:live": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/autotrader.js run --mode live",
+    "bot:status": "node bot/autotrader.js status",
+    "bot:fetch": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/fetch-history.js",
+    "bot:research": "node bot/research.js",
+    "bot:paper:portfolio": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/autotrader.js run --mode paper --engine portfolio",
+    "bot:backtest:portfolio": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/portfolio-backtest.js"
   }
 }

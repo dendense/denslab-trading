@@ -1,6 +1,6 @@
 # Denslab Trading
 
-Dashboard analisa teknikal yang berjalan **lokal** di komputermu. Data pasar diambil dari API publik Bybit, indikator dan setup **BBMA OA** dihitung otomatis, dan ada **paper trading** (simulasi, tanpa uang asli) untuk menguji rencana level. **Entry tetap kamu lakukan manual** di broker; aplikasi ini tidak terhubung ke akun trading mana pun.
+Dashboard analisa teknikal yang berjalan **lokal** di komputermu. Data pasar diambil dari API publik Bybit, indikator dan setup **BBMA OA** dihitung otomatis, dan ada **paper trading** (simulasi, tanpa uang asli) untuk menguji rencana level. Dashboard tidak terhubung ke akun trading mana pun. Terpisah dari dashboard, ada **auto-trader** opsional (`bot/`) yang bisa mengeksekusi futures di Bybit secara otomatis dengan API key milikmu sendiri.
 
 > **Disclaimer:** alat bantu baca chart berdasarkan perhitungan indikator. Bukan nasihat keuangan, bukan sinyal beli/jual, dan tidak menjamin hasil. Keputusan dan risiko sepenuhnya milikmu.
 
@@ -83,6 +83,33 @@ Asumsi simulasi yang **konservatif**:
 - Order pending kedaluwarsa setelah 48 jam. Order yang sisi limit-nya salah dari harga sekarang ditolak.
 - Server harus tetap berjalan agar order dipantau.
 
+## Auto-trader futures (opsional)
+
+Bot otomatis untuk USDT perpetual Bybit: sinyal BBMA OA (15m, searah 1H), SL/TP dipasang di bursa sejak entry, compounding dari modal awal **$20**, dan risiko/leverage naik bertahap setelah profit **200%** (equity $60). Detail aturan dan tabel tier ada di [.claude/skills/bybit-autotrader/SKILL.md](.claude/skills/bybit-autotrader/SKILL.md); semua angka bisa diubah di `bot/config.json`.
+
+Urutan yang disarankan:
+
+```bash
+npm run bot:backtest -- --days 90     # uji di data historis
+npm run bot:paper                     # simulasi dengan harga asli, tanpa API key
+npm run bot:demo                      # Demo Trading Bybit (uang virtual), butuh key demo di .env
+npm run bot:live                      # UANG ASLI, butuh key + BOT_LIVE_CONFIRM di .env
+npm run bot:status -- --mode paper    # ringkasan equity, tier, posisi
+```
+
+**Mode portofolio (paper):** strategi hasil riset walk-forward, Donchian 4H long-only di 15 koin, hingga 8 posisi sekaligus dengan risiko kecil per posisi. Edge-nya tipis dan dengan modal $20 sebagian besar sinyal terlewat karena order minimum Bybit; detail riset ada di skill.
+
+```bash
+npm run bot:fetch                                   # data historis 2 tahun (riset & backtest)
+npm run bot:backtest:portfolio -- --capital 20      # backtest portofolio dengan filter order Bybit asli
+npm run bot:paper:portfolio                         # paper trading portofolio dengan harga asli
+node bot/autotrader.js status --engine portfolio
+```
+
+Pengaman bawaan: maks 1 posisi, kill switch di equity $10, stop harian di rugi 8%, jeda 12 jam setelah 4 rugi beruntun, turun tier saat drawdown 25% dari puncak. Bot hanya memakai porsi modal yang dialokasikan (modal awal + PnL realisasi bot), bukan seluruh saldo akun. Buat API key **tanpa izin withdraw/transfer**, batasi ke IP-mu, dan simpan di `.env` (contoh: `.env.example`).
+
+> Dengan modal $20, qty minimum Bybit membuat banyak sinyal ETH/BTC tidak bisa diambil tanpa melebihi risiko; bot melewatinya dan mencatat alasannya. Hasil backtest bukan jaminan, dan futures berleverage bisa menghabiskan modal.
+
 ## Pintasan keyboard
 
 | Tombol | Aksi |
@@ -109,8 +136,24 @@ public/
   index.html         UI (desain flat) + CSS
   app.js             Logika UI
   vendor/            TradingView Lightweight Charts (disalin lokal)
+  strategy.js        Aturan entry otomatis (auto-trader)
+  risk.js            Tier compounding, ukuran posisi, pengaman
+  sim.js             Simulasi posisi (backtest & paper bot)
+  backtest.js        Mesin backtest
+  bybit.js           Klien REST Bybit v5 (bertanda tangan)
+  research.js        5 keluarga strategi + walk-forward (riset)
+  portfolio.js       Backtest portofolio multi-posisi
+  pfstep.js          Langkah bot portofolio per candle (paper)
+bot/
+  config.json        Parameter strategi, tier, pengaman
+  autotrader.js      Bot (paper / demo / live) + status/halt/resume
+  backtest.js        CLI backtest data historis (BBMA)
+  portfolio-backtest.js  CLI backtest portofolio
+  research.js        CLI riset walk-forward
+  fetch-history.js   Unduh data historis ke data/cache/hist
 test/
   paper.test.js      Tes mesin paper trading
+  risk.test.js       Tes risiko, tier, simulasi, backtest
 data/                File data paper trading (tidak masuk git)
 ```
 
@@ -129,7 +172,7 @@ Endpoint `POST` hanya menerima `Content-Type: application/json` dan menolak `Ori
 
 ## Keamanan dan privasi
 
-- Server hanya mendengarkan `127.0.0.1` dan tidak memakai API key apa pun (hanya data pasar publik).
+- Server dashboard hanya mendengarkan `127.0.0.1` dan tidak memakai API key apa pun (hanya data pasar publik). API key hanya dipakai oleh auto-trader mode demo/live, dibaca dari `.env`.
 - Jangan menaruh API key akun asli di proyek ini. Jika suatu saat menambah integrasi, simpan di `.env` (sudah diabaikan git).
 - `data/paper.json` berisi riwayat paper trading pribadimu dan tidak ikut masuk git.
 
