@@ -5,6 +5,9 @@ description: Operasikan auto-trader futures Bybit Denslab (BBMA OA + compounding
 
 # Bybit Auto-Trader (Denslab)
 
+Status terkini dan cara melanjutkan: `docs/HANDOFF.md`. Keputusan yang mengikat: `docs/DECISIONS.md`.
+Dashboard (`npm start`) punya panel Auto-trader yang membaca state bot paper portofolio (`/api/bot`, hanya baca).
+
 Bot ada di repo ini. Semua keputusan entry/exit dibuat oleh kode secara mekanis; Claude membantu
 mengoperasikan, menganalisis, dan menyetel — **bukan** mengeksekusi order.
 
@@ -80,6 +83,8 @@ Biaya simulasi 0.17%/trade + slippage stop 0.05%. Simulator sudah dicek bebas lo
 - Jalankan: `npm run bot:paper:portfolio` (atau `node bot/autotrader.js run --mode paper --engine portfolio`).
   Status: `node bot/autotrader.js status --engine portfolio`. halt/resume juga butuh `--engine portfolio`.
 - Data: `data/bot/state-paper-portfolio.json`, `trades-paper-portfolio.jsonl`, `events-paper-portfolio.log`.
+- Filter regime: entry baru hanya saat `portfolio.regime.symbol` (BTC) close harian > EMA-nya; dicek di waktu entry
+  memakai candle harian yang sudah close. Log tiap candle menampilkan status regime NAIK/TURUN.
 - Cara kerja: sekali per candle 4H baru (tunggu sampai semua simbol memuat candle baru, maks 3 menit), `lib/pfstep.js`
   memproses stop/trailing dari candle yang close, lalu membuka sinyal baru di open candle berjalan. Stop dicek per candle
   4H (bukan real-time), persis seperti backtest; tes `npm test` memastikan paper bar-demi-bar = backtest.
@@ -116,3 +121,43 @@ Biaya simulasi 0.17%/trade + slippage stop 0.05%. Simulator sudah dicek bebas lo
 - Hitung dari `trades-<mode>.jsonl`: PnL dalam R (`pnl / riskUsd`), win rate per simbol, alasan keluar.
 - Dengan modal $20, banyak sinyal ETH/BTC dilewati karena qty minimum Bybit; simbol harga kecil (SOL, XRP, DOGE) lebih bisa dipakai. Sebutkan ini jika relevan.
 - Ubahan config harus diuji ulang dengan backtest sebelum dipakai di paper/live, dan jelaskan trade-off-nya.
+
+## Riset ide dari HKUDS/Vibe-Trading (2026-11-14, 15 koin, 2 tahun)
+
+Vibe-Trading = platform agent LLM (strategi ditulis AI dari prompt); yang bisa diuji dengan data Bybit: alpha zoo
+"academic", skill volatility/correlation-regime, dan klaim funding di skill perp-funding-basis.
+Alat: `node bot/xs-research.js --h 7` (faktor cross-sectional harian, lib/xsection.js),
+`node bot/fetch-history.js --funding` (riwayat funding ke data/cache/hist/<SYM>_funding.json).
+
+- **Faktor cross-sectional** (mom, strev, high, bab, lowvol, skew, illiq): high/bab/lowvol punya IC positif di latih & uji,
+  tapi isinya hampir selalu long TRX/BNB/BTC, short SUI/ADA/DOT. Pembanding statis "pegang 3 terbaik periode lalu"
+  memberi hasil hampir sama (+33% long-short). Tanpa TRX/BNB/BTC hanya BAB tersisa lemah (IC uji 0.10, t 1.9).
+  Momentum & reversal tidak bekerja. Kesimpulan: taruhan regime "koin defensif > alt", bukan edge yang bisa diandalkan.
+- **Filter regime untuk Donchian 4H long-only — temuan terkuat:** hanya entry saat BTC close harian > EMA100.
+  avgR 0.11 -> 0.38 (t 3.23), positif di kedua paruh, mengalahkan entry acak di regime sama 20/20, tahan biaya 2x &
+  5 set parameter. EMA50/200 juga membaik (0.21 / 0.23) — anggap 0.2–0.35R sebagai ekspektasi jujur (EMA100 dipilih
+  setelah melihat hasil). Modal $100, 0.75%, 8 slot: +76% / DD 21% (tanpa filter +37% / DD 43%).
+  HV persentil < 50 (skill volatility) juga membantu (0.19R kedua paruh), tapi digabung mengurangi jumlah trade.
+  Korelasi de-grossing: tidak konsisten.
+- **Funding:** rata-rata 3–6%/tahun (HYPE 10.5%, TRX negatif). Biaya funding Donchian hanya ~0.02R/trade
+  (median pegang 16 bar 4H) -> 0.36R setelah funding dengan filter BTC.
+  Klaim skill "funding > +0.05% x3 -> 70% koreksi 5–10%": turun >=5% dalam 7 hari memang 100% (18 kejadian) vs 58%
+  dasar, tapi return 7 hari rata-rata +0.6% -> itu sinyal volatilitas, bukan arah. Klaim "funding < -0.03% -> pantulan":
+  48% vs dasar 53%, gagal. Funding sebagai filter entry tidak membantu.
+- **Sudah dipasang (2026-11-14):** `portfolio.regime` di config (bawaan BTCUSDT harian > EMA100, `null` = mati),
+  `lib/regime.js`. Hanya memblokir entry baru; posisi terbuka tetap dikelola. Backtest bandingkan dengan `--no-regime`.
+
+## Universe koin (2026-11-14)
+
+- `node bot/universe.js --top 45` menyusun USDT perpetual Bybit aktif menurut nilai transaksi 24 jam ke
+  `data/cache/universe.json` (stablecoin USDC/DAI/FDUSD/USDE dll. dan aset non-crypto seperti emas/saham dikeluarkan:
+  stablecoin tidak punya tren, jadi tidak cocok untuk strategi ini).
+- Uji 47 koin likuid (Donchian 4H + BTC>EMA100): 44 positif, tapi **memilih koin dari hasil backtest tidak berguna**:
+  koin terbaik paruh 1 justru lebih jelek di paruh 2 (0.57R vs 0.89R untuk yang ditolak; korelasi peringkat -0.11).
+  Jangan membuat "daftar koin terbaik" dari backtest.
+- Yang berguna: universe lebih luas. $100/0.75%/8 slot: 15 koin +76% DD 21%; top 30 volume AWAL periode (tanpa
+  melihat ke depan) +105% DD 25%; tanpa 5 penyumbang terbesar tetap +64%. Angka 47-koin-hari-ini (+192%) bias
+  survivorship (ZEC/QNT masuk daftar karena sudah naik) — jangan dikutip sebagai ekspektasi.
+- Aturan yang dipakai: `portfolio.symbols` = 30 teratas dari universe.js (umur >= 730 hari). Perbarui berkala
+  (mis. bulanan) dengan menjalankan universe.js lalu menyalin daftar teratas; bukan berdasarkan hasil backtest.
+- Dengan $20: order minimum BTC (~$67), ETH (~$19), ZEC (~$9), SOL/SUI/BNB (~$6–8) praktis tidak bisa diambil.

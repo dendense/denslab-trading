@@ -6,14 +6,19 @@ Dashboard analisa teknikal yang berjalan **lokal** di komputermu. Data pasar dia
 
 ## Fitur
 
-- **Chart candlestick live** (Bybit, kategori `linear`) dengan EMA 20/50/200, VWAP harian, dan garis support/resistance terdekat. Refresh otomatis tiap 10 detik.
+- **Chart candlestick live** (Bybit, kategori `linear`) dengan EMA 20/50/200, VWAP harian, dan garis support/resistance terdekat. Waktu chart dalam WIB. Legenda indikator bisa diklik untuk menyembunyikan garis. Refresh otomatis tiap 10 detik.
+- **Statistik pasar 24 jam**: tertinggi/terendah, volume, mark price, funding rate dengan hitung mundur, dan open interest.
+- **Panel Auto-trader**: status bot paper portofolio (berjalan/berhenti, equity, tier, filter regime BTC, posisi, trade terakhir). Entry dan stop bot digambar di chart koin yang sedang dibuka.
 - **Bias teknikal**: skor -6 sampai +6 dari EMA, MACD, RSI, dan VWAP, lengkap dengan alasan tiap poin dan peringatan (RSI ekstrem, harga di luar Bollinger, volume sepi, squeeze).
 - **BBMA OA**: overlay Bollinger Bands (20, 2) + MA5/MA10 High-Low + EMA50, deteksi **Extreme**, **MHV**, dan **zona re-entry**, serta pengecekan searah dengan timeframe yang lebih besar.
 - **Rencana level (referensi)**: zona entry, SL, TP1/TP2 dihitung dengan rumus transparan, plus kalkulator ukuran posisi dari modal dan risiko yang kamu isi.
 - **Paper trading**: pasang limit entry virtual, server memantau harga 1 menit, lalu mencatat hasil SL/TP ke log (dengan fee, leverage, dan estimasi likuidasi).
-- **Sesi pasar** (Asia, London, New York), tema gelap/terang, dan pintasan keyboard.
+- **Sesi pasar** dengan jam WIB tetap: Tokyo 07:00–13:59, London 14:00–20:29, New York 20:30–02:59. Status sesi tampil di header, dan **pembatas sesi** (area berwarna + garis awal sesi) digambar di chart pada timeframe 1H ke bawah. Sumbu waktu chart memakai UTC (WIB = UTC+7).
+- Tema gelap/terang dan pintasan keyboard. Catatan riset UI/UX: [docs/ui-ux-research.md](docs/ui-ux-research.md).
 
 Simbol bawaan: BTCUSDT, ETHUSDT, SOLUSDT, HYPEUSDT, XAUUSDT (emas), dan QQQUSDT (proxy Nasdaq). Simbol linear Bybit lain bisa dicari lewat kolom pencarian.
+
+**Dokumen kerja:** [docs/HANDOFF.md](docs/HANDOFF.md) (status & cara melanjutkan) · [docs/DECISIONS.md](docs/DECISIONS.md) (keputusan yang mengikat) · [docs/ui-ux-research.md](docs/ui-ux-research.md) (riset UI/UX).
 
 ## Mulai cepat
 
@@ -97,7 +102,7 @@ npm run bot:live                      # UANG ASLI, butuh key + BOT_LIVE_CONFIRM 
 npm run bot:status -- --mode paper    # ringkasan equity, tier, posisi
 ```
 
-**Mode portofolio (paper):** strategi hasil riset walk-forward, Donchian 4H long-only di 15 koin, hingga 8 posisi sekaligus dengan risiko kecil per posisi. Edge-nya tipis dan dengan modal $20 sebagian besar sinyal terlewat karena order minimum Bybit; detail riset ada di skill.
+**Mode portofolio (paper):** strategi hasil riset walk-forward, Donchian 4H long-only di 15 koin, hingga 8 posisi sekaligus dengan risiko kecil per posisi. Entry baru hanya saat BTC harian di atas EMA100 (`portfolio.regime`). Edge-nya tipis dan dengan modal $20 sebagian besar sinyal terlewat karena order minimum Bybit; detail riset ada di skill.
 
 ```bash
 npm run bot:fetch                                   # data historis 2 tahun (riset & backtest)
@@ -118,6 +123,7 @@ Pengaman bawaan: maks 1 posisi, kill switch di equity $10, stop harian di rugi 8
 | `[` `]` | Simbol sebelumnya / berikutnya |
 | `/` | Cari simbol |
 | `B` | Overlay BBMA OA |
+| `S` | Pembatas sesi Tokyo / London / New York |
 | `P` | Tampil/sembunyikan panel samping |
 | `F` | Chart layar penuh |
 | `T` | Ganti tema |
@@ -144,12 +150,15 @@ public/
   research.js        5 keluarga strategi + walk-forward (riset)
   portfolio.js       Backtest portofolio multi-posisi
   pfstep.js          Langkah bot portofolio per candle (paper)
+  regime.js          Filter regime pasar (BTC > EMA) untuk engine portofolio
+  xsection.js        Riset faktor cross-sectional (ide dari HKUDS/Vibe-Trading)
 bot/
   config.json        Parameter strategi, tier, pengaman
   autotrader.js      Bot (paper / demo / live) + status/halt/resume
   backtest.js        CLI backtest data historis (BBMA)
   portfolio-backtest.js  CLI backtest portofolio
   research.js        CLI riset walk-forward
+  xs-research.js     CLI riset faktor cross-sectional
   fetch-history.js   Unduh data historis ke data/cache/hist
 test/
   paper.test.js      Tes mesin paper trading
@@ -162,6 +171,8 @@ data/                File data paper trading (tidak masuk git)
 | Endpoint | Fungsi |
 |---|---|
 | `GET /api/analysis?symbol=BTCUSDT&interval=5` | Candle, analisis, BBMA, dan rencana level |
+| `GET /api/ticker?symbol=BTCUSDT` | Statistik 24 jam, mark price, funding, open interest |
+| `GET /api/bot` | Status bot paper portofolio (hanya baca `data/bot/`) |
 | `GET /api/paper` | Akun, statistik, order, dan harga terakhir |
 | `POST /api/paper/order` | Pasang limit order simulasi |
 | `POST /api/paper/cancel` | Batalkan order pending |
