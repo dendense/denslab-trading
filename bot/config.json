@@ -1,0 +1,55 @@
+{
+  "initialCapital": 20,
+  "symbols": ["SOLUSDT", "XRPUSDT", "DOGEUSDT", "ETHUSDT", "HYPEUSDT"],
+  "strategy": {
+    "interval": "15",
+    "htfInterval": "60",
+    "requireHtfAlign": true,
+    "target": "tp1",
+    "minRR": 1.2,
+    "maxRiskAtr": 3,
+    "maxSetupAge": 30,
+    "maxBarsInTrade": 96,
+    "minSlPct": 0,
+    "cooldownBarsAfterLoss": 0
+  },
+  "tiers": [
+    { "minMultiple": 0,  "riskPct": 2.0, "maxLeverage": 10 },
+    { "minMultiple": 3,  "riskPct": 2.5, "maxLeverage": 12 },
+    { "minMultiple": 5,  "riskPct": 3.0, "maxLeverage": 15 },
+    { "minMultiple": 8,  "riskPct": 3.5, "maxLeverage": 20 },
+    { "minMultiple": 12, "riskPct": 4.0, "maxLeverage": 25 }
+  ],
+  "demoteBuffer": 0.1,
+  "peakDrawdownDemotePct": 25,
+  "sizing": {
+    "takerFee": 0.00055,
+    "maxRiskOvershoot": 1.25,
+    "maxMarginUse": 0.9,
+    "mmr": 0.005
+  },
+  "guards": {
+    "killSwitchMultiple": 0.5,
+    "maxDailyLossPct": 8,
+    "maxTradesPerDay": 6,
+    "maxConsecutiveLosses": 4,
+    "pauseHoursAfterStreak": 12,
+    "maxOpenPositions": 1
+  },
+  "pollSeconds": 20,
+  "engine": "bbma",
+  "portfolio": {
+    "strategy": "donchian",
+    "interval": "240",
+    "params": { "n": 30, "nx": 15, "k": 2.5 },
+    "longOnly": true,
+    "riskPct": 0.75,
+    "maxPositions": 8,
+    "maxTotalRiskPct": 6,
+    "priority": "tightStop",
+    "regime": { "symbol": "BTCUSDT", "interval": "D", "ema": 100 },
+    "paperCost": 0.0017,
+    "paperStopSlip": 0.0005,
+    "symbols": ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "ZECUSDT", "NEARUSDT", "1000PEPEUSDT", "DOGEUSDT", "ENAUSDT", "SUIUSDT", "ADAUSDT", "INJUSDT", "AAVEUSDT", "UNIUSDT", "WLDUSDT", "AVAXUSDT", "LINKUSDT", "TAOUSDT", "BNBUSDT", "ONDOUSDT", "XLMUSDT", "LTCUSDT", "ARBUSDT", "XMRUSDT", "ZROUSDT", "TIAUSDT", "STRKUSDT", "HBARUSDT", "BCHUSDT", "KAVAUSDT"]
+  }
+}

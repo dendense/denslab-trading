@@ -1,19 +1,24 @@
 # Denslab Trading
 
-Dashboard analisa teknikal yang berjalan **lokal** di komputermu. Data pasar diambil dari API publik Bybit, indikator dan setup **BBMA OA** dihitung otomatis, dan ada **paper trading** (simulasi, tanpa uang asli) untuk menguji rencana level. **Entry tetap kamu lakukan manual** di broker; aplikasi ini tidak terhubung ke akun trading mana pun.
+Dashboard analisa teknikal yang berjalan **lokal** di komputermu. Data pasar diambil dari API publik Bybit, indikator dan setup **BBMA OA** dihitung otomatis, dan ada **paper trading** (simulasi, tanpa uang asli) untuk menguji rencana level. Dashboard tidak terhubung ke akun trading mana pun. Terpisah dari dashboard, ada **auto-trader** opsional (`bot/`) yang bisa mengeksekusi futures di Bybit secara otomatis dengan API key milikmu sendiri.
 
 > **Disclaimer:** alat bantu baca chart berdasarkan perhitungan indikator. Bukan nasihat keuangan, bukan sinyal beli/jual, dan tidak menjamin hasil. Keputusan dan risiko sepenuhnya milikmu.
 
 ## Fitur
 
-- **Chart candlestick live** (Bybit, kategori `linear`) dengan EMA 20/50/200, VWAP harian, dan garis support/resistance terdekat. Refresh otomatis tiap 10 detik.
+- **Chart candlestick live** (Bybit, kategori `linear`) dengan EMA 20/50/200, VWAP harian, dan garis support/resistance terdekat. Waktu chart dalam WIB. Legenda indikator bisa diklik untuk menyembunyikan garis. Refresh otomatis tiap 10 detik.
+- **Statistik pasar 24 jam**: tertinggi/terendah, volume, mark price, funding rate dengan hitung mundur, dan open interest.
+- **Panel Auto-trader**: status bot paper portofolio (berjalan/berhenti, equity, tier, filter regime BTC, posisi, trade terakhir). Entry dan stop bot digambar di chart koin yang sedang dibuka.
 - **Bias teknikal**: skor -6 sampai +6 dari EMA, MACD, RSI, dan VWAP, lengkap dengan alasan tiap poin dan peringatan (RSI ekstrem, harga di luar Bollinger, volume sepi, squeeze).
 - **BBMA OA**: overlay Bollinger Bands (20, 2) + MA5/MA10 High-Low + EMA50, deteksi **Extreme**, **MHV**, dan **zona re-entry**, serta pengecekan searah dengan timeframe yang lebih besar.
 - **Rencana level (referensi)**: zona entry, SL, TP1/TP2 dihitung dengan rumus transparan, plus kalkulator ukuran posisi dari modal dan risiko yang kamu isi.
 - **Paper trading**: pasang limit entry virtual, server memantau harga 1 menit, lalu mencatat hasil SL/TP ke log (dengan fee, leverage, dan estimasi likuidasi).
-- **Sesi pasar** (Asia, London, New York), tema gelap/terang, dan pintasan keyboard.
+- **Sesi pasar** dengan jam WIB tetap: Tokyo 07:00–13:59, London 14:00–20:29, New York 20:30–02:59. Status sesi tampil di header, dan **pembatas sesi** (area berwarna + garis awal sesi) digambar di chart pada timeframe 1H ke bawah. Sumbu waktu chart memakai UTC (WIB = UTC+7).
+- Tema gelap/terang dan pintasan keyboard. Catatan riset UI/UX: [docs/ui-ux-research.md](docs/ui-ux-research.md).
 
 Simbol bawaan: BTCUSDT, ETHUSDT, SOLUSDT, HYPEUSDT, XAUUSDT (emas), dan QQQUSDT (proxy Nasdaq). Simbol linear Bybit lain bisa dicari lewat kolom pencarian.
+
+**Dokumen kerja:** [docs/HANDOFF.md](docs/HANDOFF.md) (status & cara melanjutkan) · [docs/DECISIONS.md](docs/DECISIONS.md) (keputusan yang mengikat) · [docs/ui-ux-research.md](docs/ui-ux-research.md) (riset UI/UX).
 
 ## Mulai cepat
 
@@ -83,6 +88,33 @@ Asumsi simulasi yang **konservatif**:
 - Order pending kedaluwarsa setelah 48 jam. Order yang sisi limit-nya salah dari harga sekarang ditolak.
 - Server harus tetap berjalan agar order dipantau.
 
+## Auto-trader futures (opsional)
+
+Bot otomatis untuk USDT perpetual Bybit: sinyal BBMA OA (15m, searah 1H), SL/TP dipasang di bursa sejak entry, compounding dari modal awal **$20**, dan risiko/leverage naik bertahap setelah profit **200%** (equity $60). Detail aturan dan tabel tier ada di [.claude/skills/bybit-autotrader/SKILL.md](.claude/skills/bybit-autotrader/SKILL.md); semua angka bisa diubah di `bot/config.json`.
+
+Urutan yang disarankan:
+
+```bash
+npm run bot:backtest -- --days 90     # uji di data historis
+npm run bot:paper                     # simulasi dengan harga asli, tanpa API key
+npm run bot:demo                      # Demo Trading Bybit (uang virtual), butuh key demo di .env
+npm run bot:live                      # UANG ASLI, butuh key + BOT_LIVE_CONFIRM di .env
+npm run bot:status -- --mode paper    # ringkasan equity, tier, posisi
+```
+
+**Mode portofolio (paper):** strategi hasil riset walk-forward, Donchian 4H long-only di 15 koin, hingga 8 posisi sekaligus dengan risiko kecil per posisi. Entry baru hanya saat BTC harian di atas EMA100 (`portfolio.regime`). Edge-nya tipis dan dengan modal $20 sebagian besar sinyal terlewat karena order minimum Bybit; detail riset ada di skill.
+
+```bash
+npm run bot:fetch                                   # data historis 2 tahun (riset & backtest)
+npm run bot:backtest:portfolio -- --capital 20      # backtest portofolio dengan filter order Bybit asli
+npm run bot:paper:portfolio                         # paper trading portofolio dengan harga asli
+node bot/autotrader.js status --engine portfolio
+```
+
+Pengaman bawaan: maks 1 posisi, kill switch di equity $10, stop harian di rugi 8%, jeda 12 jam setelah 4 rugi beruntun, turun tier saat drawdown 25% dari puncak. Bot hanya memakai porsi modal yang dialokasikan (modal awal + PnL realisasi bot), bukan seluruh saldo akun. Buat API key **tanpa izin withdraw/transfer**, batasi ke IP-mu, dan simpan di `.env` (contoh: `.env.example`).
+
+> Dengan modal $20, qty minimum Bybit membuat banyak sinyal ETH/BTC tidak bisa diambil tanpa melebihi risiko; bot melewatinya dan mencatat alasannya. Hasil backtest bukan jaminan, dan futures berleverage bisa menghabiskan modal.
+
 ## Pintasan keyboard
 
 | Tombol | Aksi |
@@ -91,6 +123,7 @@ Asumsi simulasi yang **konservatif**:
 | `[` `]` | Simbol sebelumnya / berikutnya |
 | `/` | Cari simbol |
 | `B` | Overlay BBMA OA |
+| `S` | Pembatas sesi Tokyo / London / New York |
 | `P` | Tampil/sembunyikan panel samping |
 | `F` | Chart layar penuh |
 | `T` | Ganti tema |
@@ -109,8 +142,27 @@ public/
   index.html         UI (desain flat) + CSS
   app.js             Logika UI
   vendor/            TradingView Lightweight Charts (disalin lokal)
+  strategy.js        Aturan entry otomatis (auto-trader)
+  risk.js            Tier compounding, ukuran posisi, pengaman
+  sim.js             Simulasi posisi (backtest & paper bot)
+  backtest.js        Mesin backtest
+  bybit.js           Klien REST Bybit v5 (bertanda tangan)
+  research.js        5 keluarga strategi + walk-forward (riset)
+  portfolio.js       Backtest portofolio multi-posisi
+  pfstep.js          Langkah bot portofolio per candle (paper)
+  regime.js          Filter regime pasar (BTC > EMA) untuk engine portofolio
+  xsection.js        Riset faktor cross-sectional (ide dari HKUDS/Vibe-Trading)
+bot/
+  config.json        Parameter strategi, tier, pengaman
+  autotrader.js      Bot (paper / demo / live) + status/halt/resume
+  backtest.js        CLI backtest data historis (BBMA)
+  portfolio-backtest.js  CLI backtest portofolio
+  research.js        CLI riset walk-forward
+  xs-research.js     CLI riset faktor cross-sectional
+  fetch-history.js   Unduh data historis ke data/cache/hist
 test/
   paper.test.js      Tes mesin paper trading
+  risk.test.js       Tes risiko, tier, simulasi, backtest
 data/                File data paper trading (tidak masuk git)
 ```
 
@@ -119,6 +171,8 @@ data/                File data paper trading (tidak masuk git)
 | Endpoint | Fungsi |
 |---|---|
 | `GET /api/analysis?symbol=BTCUSDT&interval=5` | Candle, analisis, BBMA, dan rencana level |
+| `GET /api/ticker?symbol=BTCUSDT` | Statistik 24 jam, mark price, funding, open interest |
+| `GET /api/bot` | Status bot paper portofolio (hanya baca `data/bot/`) |
 | `GET /api/paper` | Akun, statistik, order, dan harga terakhir |
 | `POST /api/paper/order` | Pasang limit order simulasi |
 | `POST /api/paper/cancel` | Batalkan order pending |
@@ -129,7 +183,7 @@ Endpoint `POST` hanya menerima `Content-Type: application/json` dan menolak `Ori
 
 ## Keamanan dan privasi
 
-- Server hanya mendengarkan `127.0.0.1` dan tidak memakai API key apa pun (hanya data pasar publik).
+- Server dashboard hanya mendengarkan `127.0.0.1` dan tidak memakai API key apa pun (hanya data pasar publik). API key hanya dipakai oleh auto-trader mode demo/live, dibaca dari `.env`.
 - Jangan menaruh API key akun asli di proyek ini. Jika suatu saat menambah integrasi, simpan di `.env` (sudah diabaikan git).
 - `data/paper.json` berisi riwayat paper trading pribadimu dan tidak ikut masuk git.
 

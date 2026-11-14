@@ -16,5 +16,6 @@ node_modules/
 .idea/
 .vscode/
 
-# Konfigurasi lokal alat bantu (bukan bagian aplikasi)
-.claude/
+# Konfigurasi lokal alat bantu (bukan bagian aplikasi), kecuali skill proyek
+.claude/*
+!.claude/skills/

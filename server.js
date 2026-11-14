@@ -8,6 +8,8 @@ const { parseKlines, analyze } = require('./lib/analysis');
 const { buildBBMA, HTF } = require('./lib/bbma');
 const { buildPlan } = require('./lib/plan');
 const paper = require('./lib/paper');
+const { regimeAt } = require('./lib/regime');
+const { pfRiskPct } = require('./lib/portfolio');
 
 const PORT = Number(process.env.PORT) || 4817;
 const BYBIT = process.env.BYBIT_BASE_URL || 'https://api.bybit.com';
@@ -29,6 +31,74 @@ async function getKlines(category, symbol, interval, limit = 500) {
   const data = parseKlines(json.result.list);
   cache.set(key, { t: Date.now(), data });
   return data;
+}
+
+// Ticker 24 jam (harga, tinggi/rendah, volume, funding, open interest). Tanpa simbol = semua linear (cache sama).
+const tickCache = new Map();
+async function getTickers(symbol) {
+  const key = symbol || '*';
+  const hit = tickCache.get(key);
+  if (hit && Date.now() - hit.t < 3000) return hit.data;
+  const url = `${BYBIT}/v5/market/tickers?category=linear${symbol ? '&symbol=' + symbol : ''}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`Bybit HTTP ${res.status}`);
+  const json = await res.json();
+  if (json.retCode !== 0) throw new Error(`Bybit: ${json.retMsg}`);
+  const data = json.result.list.map(t => ({
+    symbol: t.symbol, last: +t.lastPrice, mark: +t.markPrice, index: +t.indexPrice,
+    high24: +t.highPrice24h, low24: +t.lowPrice24h, chg24Pct: +t.price24hPcnt * 100,
+    turnover24: +t.turnover24h, funding: t.fundingRate === '' ? null : +t.fundingRate,
+    nextFunding: +t.nextFundingTime || null, oiValue: +t.openInterestValue || null,
+  }));
+  tickCache.set(key, { t: Date.now(), data });
+  return data;
+}
+
+// Status bot auto-trader mode portofolio paper (hanya baca file lokal di data/bot).
+const BOT_DIR = path.join(__dirname, 'data', 'bot');
+async function botStatus() {
+  const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'bot', 'config.json'), 'utf8'));
+  const stFile = path.join(BOT_DIR, 'state-paper-portfolio.json');
+  if (!fs.existsSync(stFile)) return { available: false };
+  const st = JSON.parse(fs.readFileSync(stFile, 'utf8'));
+  const P = cfg.portfolio, tiers = cfg.tiers;
+  const tier = tiers[Math.min(st.tier || 0, tiers.length - 1)];
+  const equity = cfg.initialCapital + (st.realized || 0);
+  const ageMs = Date.now() - fs.statSync(stFile).mtimeMs;
+  let trades = [];
+  try {
+    trades = fs.readFileSync(path.join(BOT_DIR, 'trades-paper-portfolio.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(l => JSON.parse(l));
+  } catch (e) { /* belum ada trade */ }
+  const posEntries = Object.entries((st.pf && st.pf.positions) || {});
+  const prices = {};
+  if (posEntries.length) {
+    try { for (const t of await getTickers()) prices[t.symbol] = t.last; } catch (e) { /* harga opsional */ }
+  }
+  const positions = posEntries.map(([sym, p]) => {
+    const price = prices[sym] ?? null;
+    const upnl = price == null ? null : p.dir * (price - p.entry) * p.qty;
+    return { symbol: sym, dir: p.dir, entry: p.entry, stop: p.stop, qty: p.qty, lev: p.lev, riskUsd: p.riskUsd, openedAt: p.openedAt, price, upnl, r: upnl == null ? null : upnl / p.riskUsd };
+  });
+  let regime = null;
+  if (P.regime) {
+    try {
+      const c = await getKlines('linear', P.regime.symbol, P.regime.interval, 300);
+      regime = { ...P.regime, ...regimeAt(c, Math.floor(Date.now() / 1000), P.regime) };
+    } catch (e) { regime = { ...P.regime, error: e.message }; }
+  }
+  const wins = trades.filter(t => t.pnl > 0).length;
+  return {
+    available: true,
+    running: ageMs < Math.max(90, (cfg.pollSeconds || 20) * 4) * 1000,
+    lastUpdate: Date.now() - ageMs,
+    initialCapital: cfg.initialCapital, equity, peak: st.peakEquity || equity, realized: st.realized || 0,
+    tier: st.tier || 0, riskPct: pfRiskPct(cfg, tier), maxLeverage: tier.maxLeverage,
+    nextTierAt: tiers[(st.tier || 0) + 1] ? tiers[(st.tier || 0) + 1].minMultiple * cfg.initialCapital : null,
+    maxPositions: P.maxPositions, symbols: P.symbols.length, strategy: `${P.strategy} ${P.interval === '240' ? '4H' : P.interval}`,
+    halted: st.halted || null, pauseUntil: st.pauseUntil > Date.now() ? st.pauseUntil : null,
+    lastBar: st.pf && st.pf.lastBar, regime, positions,
+    trades: trades.slice(-12).reverse(), tradeCount: trades.length, wins,
+  };
 }
 
 function send(res, code, body, type = 'application/json') {
@@ -127,6 +197,14 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (u.pathname.startsWith('/api/paper')) return await handlePaper(req, res, u);
+    if (u.pathname === '/api/ticker') {
+      const symbol = (u.searchParams.get('symbol') || 'BTCUSDT').toUpperCase();
+      if (!/^[A-Z0-9]{3,20}$/.test(symbol)) return send(res, 400, { error: 'symbol tidak valid' });
+      const list = await getTickers(symbol);
+      if (!list.length) return send(res, 404, { error: 'ticker tidak ditemukan' });
+      return send(res, 200, list[0]);
+    }
+    if (u.pathname === '/api/bot') return send(res, 200, await botStatus());
     if (u.pathname === '/api/analysis') {
       const symbol = (u.searchParams.get('symbol') || 'BTCUSDT').toUpperCase();
       const interval = u.searchParams.get('interval') || '5';
