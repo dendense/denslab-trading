@@ -41,6 +41,29 @@ const chart = LightweightCharts.createChart($('chart'), {
   crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
   autoSize: true,
 });
+// Semua waktu di chart ditampilkan dalam WIB (UTC+7), selaras dengan jam sesi & header.
+const WIB_OFF = 7 * 3600;
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const pad2 = n => String(n).padStart(2, '0');
+const wibDate = t => new Date((t + WIB_OFF) * 1000);
+chart.applyOptions({
+  localization: {
+    locale: 'id-ID',
+    timeFormatter: t => {
+      const d = wibDate(t), date = `${pad2(d.getUTCDate())} ${MON[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}`;
+      return state.interval === 'D' || state.interval === 'W' ? date : `${date}  ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())} WIB`;
+    },
+  },
+  timeScale: {
+    tickMarkFormatter: (t, type) => {
+      const d = wibDate(t);
+      if (type === 0) return String(d.getUTCFullYear());
+      if (type === 1) return MON[d.getUTCMonth()];
+      if (type === 2) return `${d.getUTCDate()} ${MON[d.getUTCMonth()]}`;
+      return `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+    },
+  },
+});
 const candles = chart.addCandlestickSeries({ upColor: '#2ebd85', downColor: '#f6465d', borderVisible: false, wickUpColor: '#2ebd85', wickDownColor: '#f6465d' });
 const line = (color, w = 1) => chart.addLineSeries({ color, lineWidth: w, priceLineVisible: false, lastValueVisible: false });
 const sEma20 = line('#58a6ff'), sEma50 = line('#e3b341'), sEma200 = line('#bc8cff', 2), sVwap = line('#f778ba');
@@ -49,7 +72,25 @@ const bbS = {
   top: bb('#6e7681', 1, 2), mid: bb('#8b949e', 1, 0), low: bb('#6e7681', 1, 2),
   hi5: bb('#ffb74d', 1), hi10: bb('#ff8a65', 2), lo5: bb('#4dd0e1', 1), lo10: bb('#26a69a', 2),
 };
-let levelLines = [], planLines = [], orderLines = [];
+let levelLines = [], planLines = [], orderLines = [], botLines = [];
+
+// Legenda indikator: warna tiap garis + klik untuk menyembunyikan/menampilkan (diingat di browser).
+const IND = [['ema20', 'EMA 20', '#58a6ff', sEma20], ['ema50', 'EMA 50', '#e3b341', sEma50], ['ema200', 'EMA 200', '#bc8cff', sEma200], ['vwap', 'VWAP', '#f778ba', sVwap]];
+let indOff = {};
+try { indOff = JSON.parse(store.get('dl-ind', '{}')) || {}; } catch (e) { /* abaikan */ }
+function renderIndLegend() {
+  $('indLeg').replaceChildren(...IND.map(([k, label, color, series]) => {
+    const b = el('button', null, indOff[k] ? 'off' : '');
+    const i = el('i'); i.style.background = color;
+    b.append(i, document.createTextNode(label));
+    b.title = (indOff[k] ? 'Tampilkan ' : 'Sembunyikan ') + label;
+    b.setAttribute('aria-pressed', String(!indOff[k]));
+    b.onclick = () => { indOff[k] = !indOff[k]; store.set('dl-ind', JSON.stringify(indOff)); series.applyOptions({ visible: !indOff[k] }); renderIndLegend(); };
+    return b;
+  }));
+}
+IND.forEach(([k, , , series]) => series.applyOptions({ visible: !indOff[k] }));
+renderIndLegend();
 
 function applyTheme(t) {
   const c = THEME[t];
@@ -60,7 +101,12 @@ function applyTheme(t) {
     timeScale: { borderColor: c.border }, rightPriceScale: { borderColor: c.border },
   });
   candles.applyOptions({ upColor: c.up, downColor: c.down, wickUpColor: c.up, wickDownColor: c.down });
-  $('themeBtn').textContent = t === 'dark' ? 'Tema: gelap' : 'Tema: terang';
+  // ikon menunjukkan tema tujuan: bulan saat terang, matahari saat gelap
+  $('themeBtn').innerHTML = t === 'dark'
+    ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+    : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>';
+  $('themeBtn').setAttribute('aria-label', t === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema gelap');
+  document.dispatchEvent(new Event('dl-theme'));
   store.set('dl-theme', t);
 }
 $('themeBtn').onclick = () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
@@ -68,7 +114,7 @@ applyTheme(store.get('dl-theme') === 'light' ? 'light' : 'dark');
 
 // Legenda OHLC mengikuti crosshair.
 function showLegend(c) {
-  const box = $('legend');
+  const box = $('ohlc');
   if (!c) { box.replaceChildren(); return; }
   const chg = (c.close - c.open) / c.open * 100, cls = c.close >= c.open ? 'pos' : 'neg';
   const part = (k, v, kcls) => { const s = el('span'); s.append(el('b', k), el('span', v, kcls)); return s; };
@@ -199,7 +245,7 @@ function render(d) {
   const a = d.analysis, v = a.values;
   candles.setData(d.candles);
   sEma20.setData(a.series.ema20); sEma50.setData(a.series.ema50); sEma200.setData(a.series.ema200); sVwap.setData(a.series.vwap);
-  renderBBMA(d); applyBBMA(); renderPlan(d); drawOrderLines();
+  renderBBMA(d); applyBBMA(); renderPlan(d); drawOrderLines(); drawBotLines();
   levelLines.forEach(l => candles.removePriceLine(l)); levelLines = [];
   a.levels.resistance.slice(0, 2).forEach(p => levelLines.push(candles.createPriceLine({ price: p, color: '#f6465d', lineStyle: 2, lineWidth: 1, title: 'R' })));
   a.levels.support.slice(0, 2).forEach(p => levelLines.push(candles.createPriceLine({ price: p, color: '#2ebd85', lineStyle: 2, lineWidth: 1, title: 'S' })));
@@ -215,8 +261,11 @@ function render(d) {
   const dayStart = Math.floor(d.candles[d.candles.length - 1].time / 86400) * 86400;
   const dayOpen = (d.candles.find(c => c.time >= dayStart) || d.candles[0]).open;
   const chgPct = (v.price - dayOpen) / dayOpen * 100;
-  const ce = $('chg'); ce.textContent = `${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}% hari ini`; ce.className = 'num ' + pc(chgPct);
-  if (!$('legend').childElementCount) showLegend(d.candles[d.candles.length - 1]);
+  const ce = $('chg');
+  if (ticker && ticker.symbol === d.symbol) renderChg();
+  else { ce.textContent = `${chgPct >= 0 ? '+' : ''}${chgPct.toFixed(2)}% sejak 07:00`; ce.className = 'num ' + pc(chgPct); ce.title = 'Perubahan sejak open harian Bybit (00:00 UTC = 07:00 WIB)'; }
+  if (!$('ohlc').childElementCount) showLegend(d.candles[d.candles.length - 1]);
+  applySessBtn();
 
   const b = $('bias'); b.textContent = a.bias; b.className = 'bias ' + (a.score >= 2 ? 'up' : a.score <= -2 ? 'down' : 'flat');
   const bc = $('biasChip'); bc.hidden = false; bc.textContent = a.bias; bc.className = 'chip ' + (a.score >= 2 ? 'pos' : a.score <= -2 ? 'neg' : ''); // terlihat di dekat chart, penting di ponsel
@@ -249,6 +298,8 @@ function go(symbol, interval) {
   if (symbol) state.symbol = symbol;
   if (interval) state.interval = interval;
   lastPrice = null; save(); markSymbols(); markTfs();
+  if (symbol && ticker && ticker.symbol !== state.symbol) { ticker = null; renderStats(); }
+  if (symbol) loadTicker();
   $('search').value = SYMS.some(s => s[0] === state.symbol) ? '' : state.symbol;
   load(true);
 }
@@ -260,18 +311,94 @@ $('search').onkeydown = e => {
   if (e.key === 'Enter') { const c = $('search').value.trim().toUpperCase(); if (/^[A-Z0-9]{3,20}$/.test(c)) { go(c); $('search').blur(); } else toast('Simbol tidak valid', 'w'); }
 };
 
-// Jam sesi (WIB + status buka)
-function minsIn(tz) {
-  const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'short' }).formatToParts(new Date());
-  const g = t => p.find(x => x.type === t).value;
-  return { m: (+g('hour') % 24) * 60 + +g('minute'), wd: g('weekday') };
+// ===== Sesi pasar (jam WIB tetap) & pembatas di chart =====
+// Rentang dalam menit WIB [mulai, selesai). New York melewati tengah malam: 20:30-23:59 dan 00:00-02:59.
+const SESS = [
+  { name: 'Tokyo', short: 'TYO', label: '07:00–13:59', cls: 's-tokyo', color: '240,185,11', ranges: [[420, 840]] },
+  { name: 'London', short: 'LDN', label: '14:00–20:29', cls: 's-london', color: '88,166,255', ranges: [[840, 1230]] },
+  { name: 'New York', short: 'NY', label: '20:30–02:59', cls: 's-ny', color: '188,140,255', ranges: [[1230, 1440], [0, 180]] },
+];
+const SESS_TF = new Set(['1', '3', '5', '15', '30', '60']); // di 4H/1D satu candle mencakup beberapa sesi
+const wibMinute = t => (((Math.floor(t / 60) + 7 * 60) % 1440) + 1440) % 1440; // t = detik UTC
+const sessionAt = m => SESS.find(x => x.ranges.some(([a, b]) => m >= a && m < b)) || null;
+let sessOn = store.get('dl-sess', '1') === '1', sessRaf = 0;
+
+function drawSessions() {
+  sessRaf = 0;
+  const cv = $('sessCanvas'), ctx = cv.getContext('2d');
+  const size = chart.paneSize();
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(size.width * dpr) || cv.height !== Math.round(size.height * dpr)) {
+    cv.width = Math.round(size.width * dpr); cv.height = Math.round(size.height * dpr);
+    cv.style.width = size.width + 'px'; cv.style.height = size.height + 'px';
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, size.width, size.height);
+  const cs = lastData && lastData.candles;
+  if (!sessOn || !cs || !cs.length || !SESS_TF.has(state.interval)) return;
+  const ts = chart.timeScale(), range = ts.getVisibleLogicalRange();
+  if (!range) return;
+  const dark = document.documentElement.dataset.theme !== 'light';
+  const from = Math.max(0, Math.floor(range.from) - 1), to = Math.min(cs.length - 1, Math.ceil(range.to) + 1);
+  const x0 = ts.logicalToCoordinate(from), x1 = ts.logicalToCoordinate(from + 1);
+  if (x0 == null || x1 == null) return;
+  const half = Math.max(0.5, (x1 - x0) / 2);
+  ctx.font = '600 10px system-ui, -apple-system, Segoe UI, sans-serif';
+  ctx.textBaseline = 'bottom';
+  let prev = from > 0 ? sessionAt(wibMinute(cs[from - 1].time)) : undefined;
+  for (let i = from; i <= to; i++) {
+    const x = ts.logicalToCoordinate(i);
+    if (x == null) continue;
+    const s = sessionAt(wibMinute(cs[i].time));
+    if (s) {
+      ctx.fillStyle = `rgba(${s.color},${dark ? 0.07 : 0.09})`;
+      ctx.fillRect(x - half, 0, half * 2, size.height);
+    }
+    if (s && s !== prev) { // awal sesi: garis pembatas + label
+      const lx = Math.round(x - half) + 0.5;
+      ctx.strokeStyle = `rgba(${s.color},${dark ? 0.55 : 0.7})`;
+      ctx.setLineDash([4, 3]); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx, size.height); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = `rgba(${s.color},${dark ? 0.9 : 1})`;
+      ctx.fillText(s.name, lx + 4, size.height - 4);
+    }
+    prev = s;
+  }
 }
+const redrawSessions = () => { if (!sessRaf) sessRaf = requestAnimationFrame(drawSessions); };
+chart.timeScale().subscribeVisibleLogicalRangeChange(redrawSessions);
+chart.timeScale().subscribeSizeChange(redrawSessions);
+document.addEventListener('dl-theme', redrawSessions);
+function applySessBtn() {
+  const b = $('sessBtn');
+  b.classList.toggle('on', sessOn);
+  b.disabled = !SESS_TF.has(state.interval);
+  b.title = SESS_TF.has(state.interval)
+    ? 'Pembatas sesi Tokyo / London / New York di chart, jam WIB (tombol S)'
+    : 'Pembatas sesi hanya tampil di timeframe 1H ke bawah';
+  redrawSessions();
+}
+$('sessBtn').onclick = () => { sessOn = !sessOn; store.set('dl-sess', sessOn ? '1' : '0'); applySessBtn(); };
+
+// Jam sesi (WIB + status buka)
 function sessions() {
-  const def = [['Asia', 'Asia/Tokyo', 9 * 60, 15 * 60], ['London', 'Europe/London', 8 * 60, 16 * 60 + 30], ['New York', 'America/New_York', 9 * 60 + 30, 16 * 60]];
   const wib = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
-  const pill = (label, open, tip) => { const s = el('span', null, 'pill' + (open ? ' open' : '')); s.append(el('i'), document.createTextNode(label)); if (tip) s.title = tip; return s; };
-  $('sessions').replaceChildren(pill('WIB ' + wib, false, 'Waktu Indonesia Barat'),
-    ...def.map(([name, tz, o, c]) => { const { m, wd } = minsIn(tz); const open = wd !== 'Sat' && wd !== 'Sun' && m >= o && m < c; return pill(name + (open ? ' buka' : ' tutup'), open, 'Jam bursa lokal'); }));
+  const now = wibMinute(Date.now() / 1000);
+  const time = el('span', null, 'time'); time.append(document.createTextNode(wib.replace('.', ':')), el('small', 'WIB'));
+  time.title = 'Waktu Indonesia Barat (UTC+7)';
+  const track = el('div', null, 'sess-track');
+  const cur = sessionAt(now);
+  SESS.forEach(x => {
+    const on = cur === x;
+    const d = el('span', null, 'sd ' + x.cls + (on ? ' on' : ''));
+    d.append(el('i'), document.createTextNode(x.short));
+    const start = x.ranges[0][0], until = (start - now + 1440) % 1440;
+    d.title = `${x.name} · ${x.label} WIB\n` + (on ? 'Sedang berlangsung' : `Mulai dalam ${Math.floor(until / 60)}j ${until % 60}m`);
+    d.setAttribute('aria-label', `Sesi ${x.name} ${x.label} WIB${on ? ', sedang berlangsung' : ''}`);
+    track.append(d);
+  });
+  $('sessions').replaceChildren(time, track);
 }
 
 // ===== Tab sidebar =====
@@ -433,6 +560,7 @@ document.addEventListener('keydown', e => {
   const k = e.key.toLowerCase(), idx = SYMS.findIndex(s => s[0] === state.symbol);
   if (k >= '1' && k <= String(TFS.length)) go(null, TFS[+k - 1][0]);
   else if (k === 'b') $('bbmaBtn').click();
+  else if (k === 's') { if (!$('sessBtn').disabled) $('sessBtn').click(); }
   else if (k === 'p') $('panelBtn').click();
   else if (k === 'f') toggleFullscreen();
   else if (k === 't') $('themeBtn').click();
@@ -440,7 +568,129 @@ document.addEventListener('keydown', e => {
   else if (k === '[' || k === ']') go(SYMS[((idx < 0 ? 0 : idx) + (k === ']' ? 1 : SYMS.length - 1)) % SYMS.length][0]);
 });
 
+// ===== Statistik pasar 24 jam (ticker Bybit) =====
+let ticker = null, tickerSeq = 0;
+const compact = n => {
+  if (n == null || !isFinite(n)) return '-';
+  const a = Math.abs(n);
+  return a >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : a >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : a >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : n.toFixed(0);
+};
+async function loadTicker() {
+  const sym = state.symbol, seq = ++tickerSeq;
+  try {
+    const r = await fetch('/api/ticker?symbol=' + sym);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    if (seq !== tickerSeq || sym !== state.symbol) return;
+    ticker = d;
+  } catch (e) {
+    if (seq !== tickerSeq) return;
+    // gagal sesaat (mis. timeout Bybit): pertahankan data terakhir simbol yang sama agar bar tidak berkedip
+    if (ticker && ticker.symbol === sym) return;
+    ticker = null;
+  }
+  renderStats();
+}
+function renderChg() {
+  const ce = $('chg');
+  ce.textContent = `${ticker.chg24Pct >= 0 ? '+' : ''}${ticker.chg24Pct.toFixed(2)}% 24j`;
+  ce.className = 'num ' + pc(ticker.chg24Pct);
+  ce.title = 'Perubahan harga 24 jam terakhir';
+}
+function renderStats() {
+  const box = $('stats');
+  if (!ticker || ticker.symbol !== state.symbol) { box.replaceChildren(); return; }
+  const t = ticker;
+  const item = (k, v, cls, tip, id) => { const d = el('div'); const b = el('b', v, cls); if (id) b.id = id; d.append(el('span', k), b); if (tip) d.title = tip; return d; };
+  box.replaceChildren(...[
+    item('Tertinggi 24j', fmt(t.high24)),
+    item('Terendah 24j', fmt(t.low24)),
+    item('Volume 24j', '$' + compact(t.turnover24), '', 'Nilai transaksi 24 jam dalam USDT'),
+    t.mark ? item('Mark', fmt(t.mark), '', 'Harga mark: dipakai bursa untuk PnL mengambang dan likuidasi') : null,
+    t.funding != null ? item('Funding · berikutnya', '-', t.funding > 0 ? 'w' : t.funding < 0 ? 'pos' : '', 'Funding rate per periode. Positif: posisi long membayar short. Negatif: short membayar long.', 'fundCd') : null,
+    t.oiValue ? item('Open interest', '$' + compact(t.oiValue), '', 'Nilai total posisi terbuka di kontrak ini') : null,
+  ].filter(Boolean));
+  renderChg();
+  tickCountdown();
+}
+function tickCountdown() {
+  const e = $('fundCd');
+  if (!e || !ticker || ticker.funding == null) return;
+  const rate = (ticker.funding * 100).toFixed(4) + '%';
+  if (!ticker.nextFunding) { e.textContent = rate; return; }
+  const ms = Math.max(0, ticker.nextFunding - Date.now());
+  const h = Math.floor(ms / 3600e3), m = Math.floor(ms % 3600e3 / 60e3), sec = Math.floor(ms % 60e3 / 1000);
+  e.textContent = `${rate} · ${pad2(h)}:${pad2(m)}:${pad2(sec)}`;
+}
+
+// ===== Panel auto-trader (bot paper portofolio, hanya baca) =====
+let botState = null;
+async function loadBot() {
+  try {
+    const r = await fetch('/api/bot');
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    botState = d; renderBot();
+  } catch (e) { $('bMeta').textContent = 'Gagal memuat status bot: ' + e.message; }
+}
+function drawBotLines() {
+  botLines.forEach(l => candles.removePriceLine(l)); botLines = [];
+  if (!botState || !botState.positions || !lastData) return;
+  const p = botState.positions.find(x => x.symbol === lastData.symbol);
+  if (!p) return;
+  botLines.push(candles.createPriceLine({ price: p.entry, color: '#3b82f6', lineWidth: 2, lineStyle: 0, axisLabelVisible: true, title: 'BOT ENTRY' }));
+  botLines.push(candles.createPriceLine({ price: p.stop, color: '#f0b90b', lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: 'BOT STOP' }));
+}
+function renderBot() {
+  const b = botState, badge = $('bBadge');
+  const tile = (k, v, cls, tip) => { const d = el('div', null, 'tile'); d.append(el('div', k, 'k'), el('div', v, 'v ' + (cls || ''))); if (tip) d.title = tip; return d; };
+  if (!b.available) {
+    badge.textContent = 'belum ada data'; badge.className = 'chip';
+    $('bMeta').textContent = 'Jalankan npm run bot:paper:portfolio untuk mulai.';
+    $('bStats').replaceChildren();
+    fillTable($('bPos'), ['Simbol'], [], 'Belum ada posisi.');
+    fillTable($('bTrades'), ['Ditutup'], [], 'Belum ada trade.');
+    drawBotLines(); return;
+  }
+  const status = b.halted ? ['HALT', 'neg', b.halted] : b.pauseUntil ? ['jeda', 'w', 'Jeda sampai ' + when(b.pauseUntil)] : b.running ? ['berjalan', 'pos', 'Bot memperbarui state dalam beberapa menit terakhir'] : ['tidak berjalan', 'neg', 'State bot tidak diperbarui. Jalankan npm run bot:paper:portfolio'];
+  badge.replaceChildren(el('span', null, 'dot ' + (status[1] === 'pos' ? 'ok' : 'bad')), document.createTextNode(status[0]));
+  badge.className = 'chip ' + status[1]; badge.title = status[2];
+  $('bMeta').textContent = `${b.strategy} · ${b.symbols} koin · candle terakhir diproses ${b.lastBar ? when(b.lastBar) : '-'}`;
+  const ret = (b.equity / b.initialCapital - 1) * 100;
+  const upnl = b.positions.reduce((a, p) => a + (p.upnl || 0), 0);
+  const rg = b.regime;
+  const rgText = !rg ? 'tidak aktif' : rg.error ? 'gagal dimuat' : rg.ok ? `${rg.symbol.replace('USDT', '')} NAIK` : `${rg.symbol.replace('USDT', '')} TURUN`;
+  const rgTip = rg && rg.close ? `Close harian ${fmt(rg.close)} vs EMA${rg.ema} ${fmt(rg.ema != null && typeof rg.ema === 'number' ? rg.ema : null)}. Entry baru hanya saat NAIK.` : 'Filter regime';
+  $('bStats').replaceChildren(
+    tile('Equity bot', money(b.equity), '', `Modal awal ${money(b.initialCapital)} + PnL realisasi`),
+    tile('Return', `${ret >= 0 ? '+' : ''}${ret.toFixed(2)}%`, pc(ret)),
+    tile('PnL mengambang', money(upnl), pc(upnl)),
+    tile('Posisi', `${b.positions.length}/${b.maxPositions}`),
+    tile('Tier · risiko', `T${b.tier} · ${b.riskPct.toFixed(2)}%`, '', `Leverage maks ${b.maxLeverage}x. Tier berikut di equity ${b.nextTierAt ? money(b.nextTierAt) : '-'}`),
+    tile('Filter regime', rgText, rg && rg.ok ? 'pos' : 'neg', rgTip),
+    tile('Trade', `${b.tradeCount} · ${b.wins} menang`),
+  );
+  fillTable($('bPos'), ['Simbol', 'Arah', 'Entry', 'Stop', 'Harga', 'PnL', 'R', 'Lev', 'Sejak'],
+    b.positions.map(p => ({
+      click: () => { go(p.symbol, '240'); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+      cells: [cell(p.symbol.replace('USDT', '')), cell(p.dir > 0 ? 'LONG' : 'SHORT', p.dir > 0 ? 'pos' : 'neg'), cell(fmt(p.entry)), cell(fmt(p.stop), 'w'),
+        cell(p.price == null ? '-' : fmt(p.price)), cell(p.upnl == null ? '-' : money(p.upnl), p.upnl == null ? '' : pc(p.upnl)),
+        cell(p.r == null ? '-' : p.r.toFixed(2)), cell(p.lev + 'x'), cell(when(p.openedAt))],
+    })), 'Belum ada posisi terbuka.');
+  fillTable($('bTrades'), ['Ditutup', 'Simbol', 'Alasan', 'PnL', 'R'],
+    b.trades.map(t => ({
+      click: () => { go(t.symbol || t.sym, '240'); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+      cells: [cell(when(t.closedAt)), cell(String(t.symbol || t.sym).replace('USDT', '')), cell(t.reason || t.why || '-'),
+        cell(money(t.pnl), pc(t.pnl)), cell(t.R != null ? t.R.toFixed(2) : '-')],
+    })), 'Belum ada trade tertutup.');
+  drawBotLines();
+}
+function setBotCollapsed(c) { $('bot').classList.toggle('collapsed', c); store.set('dl-bcol', c ? '1' : '0'); }
+$('bHead').onclick = () => setBotCollapsed(!$('bot').classList.contains('collapsed'));
+setBotCollapsed(store.get('dl-bcol') === '1');
+
 // ===== Mulai =====
 $('search').value = SYMS.some(s => s[0] === state.symbol) ? '' : state.symbol;
-markSymbols(); markTfs(); sessions(); load(true); refreshPaper();
+markSymbols(); markTfs(); sessions(); load(true); refreshPaper(); loadTicker(); loadBot();
 setInterval(() => load(false), 10000); setInterval(sessions, 30000); setInterval(refreshPaper, 5000);
+setInterval(loadTicker, 5000); setInterval(tickCountdown, 1000); setInterval(loadBot, 15000);
