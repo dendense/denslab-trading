@@ -176,3 +176,18 @@ Uji: `node bot/harmonic-research.js --tf 240 --w 5 --tol 0.05 [--target 0.618] [
   harmonic tidak membawa informasi di data ini; makin ketat aturannya, makin buruk.
 - Mode konfirmasi candle pembalikan (`confirm: true`): **24/24 kombinasi tetap negatif**.
 - Kesimpulan: jangan pakai harmonic sebagai sinyal entry bot. Laporkan ini bila user bertanya lagi.
+
+## Riset MACD + RSI mean reversion (2026-11-15)
+
+Dari postingan QuantifiedStrategies ("81,41% win rate", ETF, 169 trade, 0,62%/trade; aturan asli tidak dirinci).
+Ditambahkan sebagai keluarga `macdRsi` di `lib/research.js` (7 tafsiran aturan); uji:
+`node bot/research.js --tf D --only macdRsi --long-only`.
+
+- Walk-forward (2 tahun, 47 koin harian/4H, 15 koin 1H): **negatif di semua timeframe** (harian -0.13R, 4H -0.03R,
+  1H -0.04R), padahal win rate 56–67%. Win rate tinggi tanpa expectancy positif — contoh nyata kenapa klaim "81% win
+  rate" tidak berarti.
+- Satu setelan harian (RSI2<10, close < SMA5, > SMA200, MACD hist < 0) positif tipis: +0.53%/trade, +0.033R, t 1.94,
+  positif di kedua paruh, tahan biaya 2x, mengalahkan entry acak. Tapi walk-forward tidak memilihnya konsisten.
+- **Syarat MACD tidak membawa informasi**: RSI(2) saja memberi hasil sama (+0.032R); syarat MACD terbalik pun mirip.
+  Sinyal kecil itu adalah efek RSI(2) harian yang sudah ditemukan sebelumnya (rsi2 long-only harian).
+- Kesimpulan: tidak dipakai di bot. Stop 3 ATR harian (~15%) juga membuat ukuran posisi terlalu kecil untuk $20.
