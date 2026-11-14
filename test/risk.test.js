@@ -140,20 +140,47 @@ t('bot paper portofolio (bar demi bar) = backtest portofolio', () => {
   const inst = { minOrderQty: 0.01, qtyStep: 0.01, minNotionalValue: 5, maxLeverage: 50 };
   const syms = ['A', 'B', 'C', 'D'];
   const series = Object.fromEntries(syms.map(s => [s, mk()]));
-  const pcfg = { ...cfg, initialCapital: 500, portfolio: { ...cfg.portfolio, maxPositions: 3, maxTotalRiskPct: 3, paperCost: 0.0017, paperStopSlip: 0.0005 } };
-  const bt = runPortfolio(pcfg, Object.fromEntries(syms.map(s => [s, { candles: series[s], inst }])));
-  const st = { tier: 0, realized: 0 };
-  const closed = [];
-  for (let j = 1; j < 900; j++) {
-    const kl = Object.fromEntries(syms.map(s => [s, series[s].slice(Math.max(0, j - 199), j + 1)]));
-    const r = stepPortfolio(pcfg, st, kl, Object.fromEntries(syms.map(s => [s, inst])), series.A[j].time * 1000);
-    closed.push(...r.closed);
+  // acuan regime sintetis: candle harian (6 bar 4H) dari seri A, EMA 20 supaya cepat panas
+  const daily = [];
+  for (let i = 0; i + 6 <= series.A.length; i += 6) {
+    const g = series.A.slice(i, i + 6);
+    daily.push({ time: g[0].time, open: g[0].open, close: g[5].close, high: Math.max(...g.map(x => x.high)), low: Math.min(...g.map(x => x.low)), volume: 6 });
   }
-  assert.ok(bt.trades.length > 10, 'backtest harus menghasilkan trade');
-  // posisi yang masih terbuka di akhir tidak dihitung backtest; selain itu harus sama persis
-  assert.strictEqual(closed.length, bt.trades.length, `paper ${closed.length} vs backtest ${bt.trades.length}`);
-  const sumBt = bt.trades.reduce((a, x) => a + x.pnl, 0), sumPp = closed.reduce((a, x) => a + x.pnl, 0);
-  assert.ok(Math.abs(sumBt - sumPp) < Math.abs(sumBt) * 0.02 + 0.5, `PnL paper ${sumPp.toFixed(2)} vs backtest ${sumBt.toFixed(2)}`);
+  const runBoth = regime => {
+    const pcfg = { ...cfg, initialCapital: 500, portfolio: { ...cfg.portfolio, regime, maxPositions: 3, maxTotalRiskPct: 3, paperCost: 0.0017, paperStopSlip: 0.0005 } };
+    const regimeCandles = regime ? daily : undefined;
+    const bt = runPortfolio(pcfg, Object.fromEntries(syms.map(s => [s, { candles: series[s], inst }])), { regimeCandles });
+    const st = { tier: 0, realized: 0 };
+    const closed = [];
+    for (let j = 1; j < 900; j++) {
+      const kl = Object.fromEntries(syms.map(s => [s, series[s].slice(Math.max(0, j - 199), j + 1)]));
+      // bot live hanya melihat candle harian yang sudah dimulai (yang berjalan diabaikan regimeAt)
+      const rc = regime ? daily.filter(d => d.time <= series.A[j].time) : undefined;
+      const r = stepPortfolio(pcfg, st, kl, Object.fromEntries(syms.map(s => [s, inst])), series.A[j].time * 1000, { regimeCandles: rc });
+      closed.push(...r.closed);
+    }
+    assert.ok(bt.trades.length > 10, 'backtest harus menghasilkan trade');
+    // posisi yang masih terbuka di akhir tidak dihitung backtest; selain itu harus sama persis
+    assert.strictEqual(closed.length, bt.trades.length, `paper ${closed.length} vs backtest ${bt.trades.length}`);
+    const sumBt = bt.trades.reduce((a, x) => a + x.pnl, 0), sumPp = closed.reduce((a, x) => a + x.pnl, 0);
+    assert.ok(Math.abs(sumBt - sumPp) < Math.abs(sumBt) * 0.02 + 0.5, `PnL paper ${sumPp.toFixed(2)} vs backtest ${sumBt.toFixed(2)}`);
+    return bt;
+  };
+  const off = runBoth(null);
+  const on = runBoth({ symbol: 'A', interval: 'D', ema: 20 });
+  assert.ok(on.trades.length < off.trades.length, 'filter regime harus mengurangi jumlah entry');
+  assert.ok(on.skips['regime: acuan di bawah EMA'] > 0);
+});
+
+t('filter regime hanya memakai candle acuan yang sudah close', () => {
+  const { regimeAt } = require('../lib/regime');
+  const c = Array.from({ length: 30 }, (_, i) => ({ time: i * 86400, open: 100, high: 101, low: 99, close: 100, volume: 1 }));
+  c.push({ time: 30 * 86400, open: 100, high: 200, low: 100, close: 200, volume: 1 }); // candle harian yang sedang berjalan, melonjak
+  const cfgR = { interval: 'D', ema: 10 };
+  // di tengah hari ke-30, lonjakan belum boleh terlihat
+  assert.strictEqual(regimeAt(c, 30 * 86400 + 3600, cfgR).ok, false);
+  // setelah candle itu close, lonjakan terlihat
+  assert.strictEqual(regimeAt(c, 31 * 86400, cfgR).ok, true);
 });
 
 console.log(`\n${n} tes lulus`);

@@ -253,9 +253,14 @@ async function tickPortfolio(st) {
   if (missing.length && now - barStart < 180000) return;
   if (missing.length) log(`data tidak lengkap, lanjut tanpa: ${missing.join(',')}`);
   for (const sym of Object.keys(klines)) { try { insts[sym] = await inst(sym); } catch (e) { /* sinyal simbol ini dilewati */ } }
+  let regimeCandles = null;
+  if (P.regime) {
+    try { regimeCandles = await market.klines(P.regime.symbol, P.regime.interval, 1000); }
+    catch (e) { if (now - barStart < 180000) return; log(`gagal ambil ${P.regime.symbol} untuk filter regime: ${e.message} (entry baru dilewati)`); }
+  }
   st.pf.lastBar = barStart;
 
-  const r = stepPortfolio(cfg, st, klines, insts, now, { noEntries: now - barStart > 5 * 60000 });
+  const r = stepPortfolio(cfg, st, klines, insts, now, { noEntries: now - barStart > 5 * 60000, regimeCandles });
   for (const c of r.closed) {
     recordTrade({ ...c, symbol: c.sym, reason: c.why, equityAfter: cfg.initialCapital + st.realized });
     log(`TUTUP ${c.sym} ${c.dir > 0 ? 'LONG' : 'SHORT'} ${c.why} @ ${c.exit.toPrecision(6)} PnL ${c.pnl >= 0 ? '+' : ''}${c.pnl.toFixed(3)} (${c.R.toFixed(2)}R)`);
@@ -267,7 +272,8 @@ async function tickPortfolio(st) {
   for (const k of r.skipped) log(`sinyal ${k.sym} dilewati: ${k.reason}`);
   if (r.block && !r.opened.length && !r.skipped.length) log(`tidak membuka trade: ${r.block}`);
   const eq = cfg.initialCapital + st.realized;
-  log(`candle ${new Date(barStart).toISOString().slice(0, 16)} | equity bot $${eq.toFixed(2)} | posisi ${Object.keys(st.pf.positions).length}/${P.maxPositions}`);
+  const rg = r.regime ? ` | regime ${P.regime.symbol} ${r.regime.ok ? 'NAIK' : 'TURUN'}${r.regime.close ? ` (${r.regime.close} vs EMA${P.regime.ema} ${r.regime.ema.toFixed(1)})` : ''}` : '';
+  log(`candle ${new Date(barStart).toISOString().slice(0, 16)}${rg} | equity bot $${eq.toFixed(2)} | posisi ${Object.keys(st.pf.positions).length}/${P.maxPositions}`);
 }
 
 async function run() {
@@ -283,7 +289,7 @@ async function run() {
   const ex = ENGINE === 'portfolio' ? null : (MODE === 'paper' ? paperExchange(st) : bybitExchange());
   if (ENGINE === 'portfolio') {
     const P = cfg.portfolio;
-    log(`bot portofolio mulai | ${P.strategy} ${JSON.stringify(P.params)} TF ${P.interval} | ${P.symbols.length} simbol | ${P.maxPositions} slot, risiko ${P.riskPct}%/posisi (total maks ${P.maxTotalRiskPct}%) | equity bot $${(cfg.initialCapital + st.realized).toFixed(2)}`);
+    log(`bot portofolio mulai | ${P.strategy} ${JSON.stringify(P.params)} TF ${P.interval}${P.regime ? ` | filter ${P.regime.symbol} > EMA${P.regime.ema} (${P.regime.interval})` : ''} | ${P.symbols.length} simbol | ${P.maxPositions} slot, risiko ${P.riskPct}%/posisi (total maks ${P.maxTotalRiskPct}%) | equity bot $${(cfg.initialCapital + st.realized).toFixed(2)}`);
   } else log(`bot mulai | simbol ${cfg.symbols.join(',')} | TF ${S.interval}m/HTF ${S.htfInterval} | equity bot $${(cfg.initialCapital + st.realized).toFixed(2)}`);
   let stopping = false;
   process.on('SIGINT', () => { stopping = true; log('berhenti (Ctrl+C). SL/TP posisi terbuka tetap aktif di bursa.'); saveState(st); process.exit(0); });

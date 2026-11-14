@@ -1,6 +1,7 @@
 'use strict';
 // Backtest mode portofolio (config.portfolio) dengan data historis cache dan filter order Bybit asli.
 // Pakai: node bot/portfolio-backtest.js [--capital 20] [--risk 0.75] [--slots 8] [--total 6] [--cost 0.0017]
+//        [--no-regime]        matikan filter regime untuk perbandingan
 //        [--approx-filters]   pakai perkiraan filter qty bila API Bybit tidak bisa diakses
 // Data: npm run bot:fetch (data/cache/hist/<SYMBOL>_240.json)
 const fs = require('fs');
@@ -55,12 +56,20 @@ async function main() {
   }
   if (!Object.keys(data).length) { console.error('Tidak ada data yang bisa dipakai.'); process.exit(1); }
 
-  const r = runPortfolio(cfg, data, { cost, stopSlip: P.paperStopSlip ?? 0.0005 });
+  if (process.argv.includes('--no-regime')) P.regime = null;
+  let regimeCandles = null;
+  if (P.regime) {
+    const rf = path.join(HIST, `${P.regime.symbol}_${P.regime.interval}.json`);
+    if (!fs.existsSync(rf)) { console.error(`filter regime butuh ${rf} (jalankan npm run bot:fetch)`); process.exit(1); }
+    regimeCandles = JSON.parse(fs.readFileSync(rf, 'utf8'));
+  }
+  const r = runPortfolio(cfg, data, { cost, stopSlip: P.paperStopSlip ?? 0.0005, regimeCandles });
   const s = r.stats, f2 = n => n.toFixed(2);
   const first = Math.min(...Object.values(data).map(d => d.candles[0].time));
   const last = Math.max(...Object.values(data).map(d => d.candles.at(-1).time));
   console.log(`\n=== Backtest portofolio ${P.strategy} ${JSON.stringify(P.params)} TF ${P.interval} | ${Object.keys(data).length} simbol | ${new Date(first * 1000).toISOString().slice(0, 10)} s/d ${new Date(last * 1000).toISOString().slice(0, 10)} ===`);
   if (approx) console.log('PERINGATAN: memakai perkiraan filter qty, bukan data Bybit asli.');
+  console.log(`Filter regime : ${P.regime ? `${P.regime.symbol} close ${P.regime.interval} > EMA${P.regime.ema}` : 'tidak aktif'}`);
   console.log(`Aturan        : ${P.longOnly ? 'long saja' : 'long & short'}, ${P.maxPositions} slot, risiko ${P.riskPct}%/posisi (diskalakan tier), total maks ${P.maxTotalRiskPct}%, biaya ${(cost * 100).toFixed(2)}%`);
   console.log(`Modal         : $${f2(cfg.initialCapital)} -> $${f2(r.finalEquity)} (${s.returnPct >= 0 ? '+' : ''}${f2(s.returnPct)}%)`);
   console.log(`Max drawdown  : ${f2(r.maxDdPct)}% (termasuk posisi terbuka)`);

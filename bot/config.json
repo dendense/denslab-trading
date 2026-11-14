@@ -47,8 +47,9 @@
     "maxPositions": 8,
     "maxTotalRiskPct": 6,
     "priority": "tightStop",
+    "regime": { "symbol": "BTCUSDT", "interval": "D", "ema": 100 },
     "paperCost": 0.0017,
     "paperStopSlip": 0.0005,
-    "symbols": ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "BNBUSDT", "ADAUSDT", "LINKUSDT", "AVAXUSDT", "LTCUSDT", "SUIUSDT", "HYPEUSDT", "TRXUSDT", "DOTUSDT", "BCHUSDT"]
+    "symbols": ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "ZECUSDT", "NEARUSDT", "1000PEPEUSDT", "DOGEUSDT", "ENAUSDT", "SUIUSDT", "ADAUSDT", "INJUSDT", "AAVEUSDT", "UNIUSDT", "WLDUSDT", "AVAXUSDT", "LINKUSDT", "TAOUSDT", "BNBUSDT", "ONDOUSDT", "XLMUSDT", "LTCUSDT", "ARBUSDT", "XMRUSDT", "ZROUSDT", "TIAUSDT", "STRKUSDT", "HBARUSDT", "BCHUSDT", "KAVAUSDT"]
   }
 }
