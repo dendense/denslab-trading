@@ -161,3 +161,18 @@ Alat: `node bot/xs-research.js --h 7` (faktor cross-sectional harian, lib/xsecti
 - Aturan yang dipakai: `portfolio.symbols` = 30 teratas dari universe.js (umur >= 730 hari). Perbarui berkala
   (mis. bulanan) dengan menjalankan universe.js lalu menyalin daftar teratas; bukan berdasarkan hasil backtest.
 - Dengan $20: order minimum BTC (~$67), ETH (~$19), ZEC (~$9), SOL/SUI/BNB (~$6–8) praktis tidak bisa diambil.
+
+## Riset harmonic pattern (2026-11-15)
+
+Detektor tanpa repaint di `lib/harmonic.js` (Gartley, Bat, Butterfly, Crab): pivot fraktal baru dipakai `w` bar
+sesudahnya, order limit di D (PRZ), pola dilewati bila harga sudah menembus D sebelum C terkonfirmasi; tes
+`npm test` memastikan trade sebelum waktu T identik dengan atau tanpa data sesudah T.
+Uji: `node bot/harmonic-research.js --tf 240 --w 5 --tol 0.05 [--target 0.618] [--long-only]`.
+
+- 4H (47 koin) dan 1H (15 koin), 2 tahun: aturan harmonic **negatif di 31/32 kombinasi** (w 3/5/8, toleransi 5/10%,
+  TP 0.382/0.618 AD), contoh -0.265R/trade t -3.84 (4H, w5, ±5%). Satu-satunya positif (harian, +0.08R, t 0.89)
+  tidak signifikan.
+- Kontrol: struktur X-A-B-C **tanpa cek rasio** dan level D **acak** setara atau lebih baik -> rasio Fibonacci
+  harmonic tidak membawa informasi di data ini; makin ketat aturannya, makin buruk.
+- Mode konfirmasi candle pembalikan (`confirm: true`): **24/24 kombinasi tetap negatif**.
+- Kesimpulan: jangan pakai harmonic sebagai sinyal entry bot. Laporkan ini bila user bertanya lagi.

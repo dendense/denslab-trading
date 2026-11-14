@@ -183,4 +183,24 @@ t('filter regime hanya memakai candle acuan yang sudah close', () => {
   assert.strictEqual(regimeAt(c, 31 * 86400, cfgR).ok, true);
 });
 
+t('harmonic tidak repaint: trade sebelum T sama persis dengan atau tanpa data sesudah T', () => {
+  const { runHarmonic } = require('../lib/harmonic');
+  let seed = 21;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const c = []; let p = 100;
+  for (let i = 0; i < 6000; i++) {
+    const o = p; p *= 1 + (rnd() - 0.5) * 0.02 + Math.sin(i / 25) * 0.004;
+    c.push({ time: i * 14400, open: o, high: Math.max(o, p) * (1 + rnd() * 0.006), low: Math.min(o, p) * (1 - rnd() * 0.006), close: p, volume: 1 });
+  }
+  const opts = { w: 3, tol: 0.1, arm: 'noRatio' };
+  const full = runHarmonic(c, opts);
+  assert.ok(full.length > 20, `harus ada cukup trade (${full.length})`);
+  for (const T of [2000, 3500, 5000]) {
+    const part = runHarmonic(c.slice(0, T), opts).filter(x => x.why !== 'akhir data');
+    const ref = full.filter(x => x.t1 < c[T - 1].time && x.t0 < c[T - 1].time).slice(0, part.length);
+    assert.strictEqual(part.length, ref.length, `T=${T}: jumlah trade berbeda`);
+    part.forEach((x, k) => assert.ok(x.t0 === ref[k].t0 && x.t1 === ref[k].t1 && Math.abs(x.R - ref[k].R) < 1e-9, `T=${T}: trade #${k} berubah`));
+  }
+});
+
 console.log(`\n${n} tes lulus`);
