@@ -203,4 +203,29 @@ t('harmonic tidak repaint: trade sebelum T sama persis dengan atau tanpa data se
   }
 });
 
+t('strategi struktur (BOS/CHoCH/retest/sweep) tidak lookahead: trade sebelum T sama dengan/tanpa data sesudah T', () => {
+  const { STRATEGIES, simulate } = require('../lib/research');
+  let seed = 33;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const c = []; let p = 100;
+  for (let i = 0; i < 5000; i++) {
+    const o = p; p *= 1 + (rnd() - 0.5) * 0.02 + Math.sin(i / 40) * 0.003;
+    c.push({ time: i * 900, open: o, high: Math.max(o, p) * (1 + rnd() * 0.005), low: Math.min(o, p) * (1 - rnd() * 0.005), close: p, volume: 1 });
+  }
+  for (const name of ['bos', 'choch', 'bosRetest', 'sweep']) {
+    const st = STRATEGIES[name];
+    for (const prm of st.grid) {
+      const full = simulate(c, st, prm);
+      assert.ok(full.length > 3, `${name}: harus ada cukup trade (${full.length})`);
+      for (const T of [1500, 3500]) {
+        const cut = c[T - 1].time;
+        const part = simulate(c.slice(0, T), st, prm).filter(x => x.t1 < cut);
+        const ref = full.filter(x => x.t1 < cut);
+        assert.strictEqual(part.length, ref.length, `${name} ${JSON.stringify(prm)} T=${T}: jumlah trade berbeda`);
+        part.forEach((x, k) => assert.ok(x.t0 === ref[k].t0 && Math.abs(x.R - ref[k].R) < 1e-9, `${name} T=${T}: trade #${k} berubah`));
+      }
+    }
+  }
+});
+
 console.log(`\n${n} tes lulus`);
