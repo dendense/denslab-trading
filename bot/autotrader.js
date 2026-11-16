@@ -38,7 +38,16 @@ const ei = argv.indexOf('--engine');
 const ENGINE = ei >= 0 ? argv[ei + 1] : (cfg.engine || 'bbma');
 if (!['bbma', 'portfolio'].includes(ENGINE)) { console.error('engine harus bbma atau portfolio'); process.exit(1); }
 if (ENGINE === 'portfolio' && MODE !== 'paper') { console.error('Engine portfolio baru tersedia untuk mode paper.'); process.exit(1); }
-const TAG = ENGINE === 'portfolio' ? `${MODE}-portfolio` : MODE;
+// --interval 5|15 dan --symbols A,B (khusus bbma) menimpa config; state/log terpisah per TF agar bisa jalan paralel.
+const optArg = name => { const i = argv.indexOf('--' + name); return i >= 0 ? argv[i + 1] : null; };
+const IV = optArg('interval'), SYMS = optArg('symbols');
+if (ENGINE === 'bbma' && IV) {
+  const { HTF } = require('../lib/bbma');
+  if (!HTF[IV] || !/^\d+$/.test(IV)) { console.error('interval tidak valid (contoh: 5 atau 15)'); process.exit(1); }
+  cfg.strategy.interval = IV; cfg.strategy.htfInterval = HTF[IV];
+}
+if (ENGINE === 'bbma' && SYMS) cfg.symbols = SYMS.split(',').map(s => s.trim().toUpperCase()).filter(Boolean);
+const TAG = ENGINE === 'portfolio' ? `${MODE}-portfolio` : (IV ? `${MODE}-bbma${IV}` : MODE);
 const S = cfg.strategy, Z = cfg.sizing || {};
 const FEE = Z.takerFee ?? 0.00055;
 const DIR = path.join(ROOT, 'data', 'bot');
