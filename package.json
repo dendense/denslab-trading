@@ -16,6 +16,7 @@
     "bot:status": "node bot/autotrader.js status",
     "bot:fetch": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/fetch-history.js",
     "bot:research": "node bot/research.js",
+    "mt5:test": "node bot/mt5-tester.js",
     "bot:paper:portfolio": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/autotrader.js run --mode paper --engine portfolio",
     "bot:backtest:portfolio": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/portfolio-backtest.js"
   }

@@ -176,3 +176,36 @@ Uji: `node bot/harmonic-research.js --tf 240 --w 5 --tol 0.05 [--target 0.618] [
   harmonic tidak membawa informasi di data ini; makin ketat aturannya, makin buruk.
 - Mode konfirmasi candle pembalikan (`confirm: true`): **24/24 kombinasi tetap negatif**.
 - Kesimpulan: jangan pakai harmonic sebagai sinyal entry bot. Laporkan ini bila user bertanya lagi.
+
+## Riset MACD + RSI mean reversion (2026-11-15)
+
+Dari postingan QuantifiedStrategies ("81,41% win rate", ETF, 169 trade, 0,62%/trade; aturan asli tidak dirinci).
+Ditambahkan sebagai keluarga `macdRsi` di `lib/research.js` (7 tafsiran aturan); uji:
+`node bot/research.js --tf D --only macdRsi --long-only`.
+
+- Walk-forward (2 tahun, 47 koin harian/4H, 15 koin 1H): **negatif di semua timeframe** (harian -0.13R, 4H -0.03R,
+  1H -0.04R), padahal win rate 56–67%. Win rate tinggi tanpa expectancy positif — contoh nyata kenapa klaim "81% win
+  rate" tidak berarti.
+- Satu setelan harian (RSI2<10, close < SMA5, > SMA200, MACD hist < 0) positif tipis: +0.53%/trade, +0.033R, t 1.94,
+  positif di kedua paruh, tahan biaya 2x, mengalahkan entry acak. Tapi walk-forward tidak memilihnya konsisten.
+- **Syarat MACD tidak membawa informasi**: RSI(2) saja memberi hasil sama (+0.032R); syarat MACD terbalik pun mirip.
+  Sinyal kecil itu adalah efek RSI(2) harian yang sudah ditemukan sebelumnya (rsi2 long-only harian).
+- Kesimpulan: tidak dipakai di bot. Stop 3 ATR harian (~15%) juga membuat ukuran posisi terlalu kecil untuk $20.
+
+## Riset pullback, reversal, break of structure, martingale (2026-11-16)
+
+Keluarga baru di `lib/research.js` (swing fraktal terkonfirmasi, tanpa lookahead; ada tes): `bos` (BOS searah
+struktur HH/HL), `choch` (reversal change of character), `bosRetest` (pullback/retest level BOS), `sweep` (reversal
+liquidity sweep). Pullback EMA lama = `emaPullback`. Uji: `node bot/research.js --tf 15 --only bos,choch,bosRetest,sweep,emaPullback`.
+Data 15m (16 koin, 1 tahun) diambil dengan `node bot/fetch-history.js --days 365 --tf 15 --symbols ...`.
+
+- Walk-forward setelah biaya, **tidak ada yang positif** di 15m/1H/4H. Terbaik: BOS 4H +0.011R (t 0.24, setara nol).
+  Sweep (stop hunt) paling buruk: -0.12R (4H) s/d -0.50R (15m). emaPullback 15m -0.33R, 1H -0.13R.
+- Sebelum biaya, BOS 15m sedikit di atas entry acak (+0.06R vs acak +0.02R, masih di dalam rentang acak), tapi biaya
+  0,17%/trade memakan ~0,16R per trade di stop 15m. Timeframe kecil = biaya relatif besar; sama dengan temuan BBMA.
+- Martingale ukuran posisi (`node bot/martingale-research.js --tf 60`): pada aliran trade ber-ekspektasi nol/negatif,
+  x2 setelah rugi = 99,7% jalur bangkrut (300 trade, $20). Flat 2%: 0% bangkrut. Martingale tidak menciptakan edge.
+- Grid/DCA martingale long ala bot Bybit: win rate siklus 97–100% tapi di 3x-10x leverage hampir semua koin likuidasi
+  (10x: 15/15). Di 1x tidak likuidasi tetapi median akhir $11–19 dari $20 (pasar turun ~45% di periode uji).
+  Simulasi 1H awal menunjukkan $20 -> $100: itu artefak urutan high/low di dalam candle; versi konservatif negatif.
+- Kesimpulan: tidak ada yang dipakai di bot. Satu-satunya edge yang lolos tetap Donchian 4H long-only + filter BTC.
