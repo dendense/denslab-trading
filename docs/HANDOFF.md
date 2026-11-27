@@ -18,7 +18,7 @@ demo/live untuk engine portofolio.
 | Bot paper portofolio (`npm run bot:paper:portfolio`) | Berjalan di tab terminal sejak 14 Nov 2026. 30 koin, filter BTC > EMA100 harian. Equity $20, 0 trade (regime BTC TURUN saat ditulis) |
 | Bot engine BBMA (paper/demo/live) | Ada, tapi backtest menunjukkan rugi; jangan dipakai untuk uang asli |
 | Mode live | Kode ada (`npm run bot:live`), dijaga `BOT_LIVE_CONFIRM`. **Claude tidak pernah menjalankannya**; hanya user |
-| Meja analisa `/desk` (2026-11-27) | Chart + gambar plan/alert, chat agent (`claude -p`), dock Trade/Plans/Alerts/Journal/Runs. Agent belum diuji jalan penuh: CLI `claude` belum login di mesin user. MT5 MCP terdeteksi di config tapi tool-nya belum dipetakan (MT5 tidak berjalan saat dibangun) |
+| Meja analisa `/desk` (2026-11-27) | Chart + gambar plan/alert, chat agent (`claude -p`), dock Trade/Plans/Alerts/Journal/Runs. MT5 MCP terhubung (token `MT5_MCP_TOKEN` di .env, akun demo Exness-MT5Trial14): chart, akun, posisi dari MT5. Agent belum diuji jalan penuh: CLI `claude` belum login. Izin trading MT5 sedang mati (`trading is not permitted`), jadi format respons `trade_check_*` belum terverifikasi |
 | Git | Branch `feat/auto-trader`, PR #1 ke `main` di github.com/dendense/denslab-trading |
 | Tes | `npm test` — 25 tes paper + 12 tes risiko/portofolio, semua lulus |
 
@@ -64,8 +64,8 @@ tidak bisa mengakses Bybit — unduhan data dijalankan lewat tab terminal user.
 
 ## Langkah berikutnya yang masuk akal
 
-0. Meja analisa: login `claude` sekali di terminal; buka MT5 (AutoTrading mati), cek `GET /api/mt5/tools`, lalu isi
-   `MAP` + `READ_TOOLS` di `lib/mt5.js` (candles, ticker, akun, posisi; order terakhir dan hanya lewat proposal).
+0. Meja analisa: login `claude` sekali di terminal lalu uji agent. Sebelum eksekusi proposal dipakai, verifikasi format
+   respons `trade_check_market_order` di akun demo (deteksi gagal di `sendOrder()` `lib/mt5.js` masih heuristik).
 
 1. Biarkan bot paper berjalan beberapa minggu; bandingkan trade nyata paper dengan backtest.
 2. Kalau ingin realistis, naikkan `initialCapital` simulasi (mis. $100–300) supaya sinyal tidak terlewat order minimum.

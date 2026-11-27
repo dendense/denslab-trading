@@ -129,9 +129,14 @@ journal, dan menyiapkan **proposal** order MT5.
   terminal: jalankan `claude` lalu `/login`. Agent hanya punya tools Denslab + WebSearch/WebFetch (tanpa shell/file).
 - **Tools agent** ada di `lib/desk-tools.js`, disajikan sebagai MCP stdio oleh `bot/desk-mcp.js`.
 - **MT5:** terminal MetaTrader 5 build 6275+ punya MCP bawaan di `http://127.0.0.1:22346/mcp` (lihat
-  `config/assistant.ini` di folder MT5). Server membaca statusnya (`GET /api/mt5/status`, `GET /api/mt5/tools`).
-  Data chart, akun, posisi, dan eksekusi MT5 baru aktif setelah nama tool MT5 dipetakan di `lib/mt5.js`.
-  Sampai itu, chart desk memakai data Bybit.
+  `config/assistant.ini` di folder MT5). Endpoint ini butuh Bearer token: salin token MCP dari pengaturan terminal MT5
+  ke `.env` sebagai `MT5_MCP_TOKEN`. Server membaca statusnya (`GET /api/mt5/status`, `GET /api/mt5/tools`).
+  Simbol MT5 (mis. `XAUUSDm`, `USTECm`) tampil dengan data broker; status bar menampilkan saldo/equity/margin.
+  Agent tidak memegang MCP MT5 langsung: tools Denslab memanggilnya lewat server, yang hanya mengizinkan 22 tool
+  read-only (whitelist di `lib/mt5.js`: candle, quote, akun, posisi, riwayat, berita, kalender, cek order).
+  Tool file, web, chart, service, dan trade MT5 tidak pernah dipanggil untuk agent.
+  Eksekusi proposal memakai `trade_send_market_order` / `trade_send_pending_order` setelah `trade_check_*`, dan
+  ikut izin Trading di MT5 (Tools → Options → AI Assistant).
 
 ## Pintasan keyboard
 

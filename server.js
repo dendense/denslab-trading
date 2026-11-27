@@ -196,21 +196,32 @@ function marketCtx(context = {}, by = 'agent') {
     by,
     defaultSource: sym => (context.symbol === sym && context.source) || (isBybitSymbol(sym) ? 'bybit' : 'mt5'),
     async candles(source, symbol, tf, limit) {
-      if (source === 'mt5') throw mt5.notMapped('candles');
+      if (source === 'mt5') return mt5.candles(symbol, tf, Math.min(1000, limit || 300));
       if (!INTERVALS.has(tf)) throw new Error('interval tidak didukung Bybit');
       return getKlines('linear', symbol.toUpperCase(), tf, Math.min(1000, limit || 300));
     },
     async ticker(source, symbol) {
-      if (source === 'mt5') throw mt5.notMapped('ticker');
+      if (source === 'mt5') return mt5.ticker(symbol);
       const [t] = await getTickers(symbol.toUpperCase());
       if (!t) throw new Error('ticker tidak ditemukan');
       return { last: t.last, mark: t.mark, high24: t.high24, low24: t.low24, chg24Pct: +t.chg24Pct.toFixed(2), funding: t.funding, oiValue: t.oiValue };
     },
     async symbols(source, q) {
-      if (source === 'mt5') throw mt5.notMapped('symbols');
+      if (source === 'mt5') return mt5.symbols(q);
       return (await getTickers()).map(t => t.symbol).filter(s => s.includes(q));
     },
-    async mt5Read(kind) { throw mt5.notMapped(kind); },
+    async mt5Read(kind, args = {}) {
+      if (kind === 'account') {
+        const a = await mt5.account();
+        return Object.entries(a).map(([k, v]) => `${k}: ${v}`).join('\n');
+      }
+      if (kind === 'positions') {
+        const { positions, orders } = await mt5.positions(args.symbol);
+        const line = x => Object.entries(x).filter(([k, v]) => v !== '' && v != null && !/^(magic|external_id|identifier|reason|time_msc|time_update.*)$/.test(k)).map(([k, v]) => `${k}=${v}`).join(' ');
+        return [`Posisi terbuka (${positions.length}):`, ...positions.map(line), `Order pending (${orders.length}):`, ...orders.map(line)].join('\n');
+      }
+      throw mt5.notMapped(kind);
+    },
   };
 }
 
@@ -238,21 +249,23 @@ async function alertTick() {
     if (active.some(a => a.source === 'bybit')) {
       for (const t of await getTickers()) prices['bybit:' + t.symbol] = t.last;
     }
+    for (const sym of new Set(active.filter(a => a.source === 'mt5').map(a => a.symbol))) {
+      try { prices['mt5:' + sym] = (await mt5.ticker(sym)).bid; } catch (e) { /* MT5 mati: lewati */ }
+    }
     const db = desk.load(); // baca ulang setelah await
     if (desk.evaluateAlerts(db, prices).length) desk.save(db);
   } catch (e) { /* coba lagi di tick berikutnya */ } finally { alertBusy = false; }
 }
 setInterval(alertTick, 10000);
 
-// Eksekusi proposal yang sudah dikonfirmasi user. Sampai MAP.order MT5 diisi, hasilnya gagal dengan alasan jelas.
+// Eksekusi proposal yang sudah dikonfirmasi user: cek order dulu (trade_check_*), lalu kirim ke MT5.
 async function executeProposal(id) {
   let result;
   try {
-    if (!mt5.mapped('order')) throw mt5.notMapped('order');
-    const db0 = desk.load(), p = db0.proposals.find(x => x.id === id);
-    const r = await mt5.callTrade(mt5.MAP.order.tool, mt5.MAP.order.args(p));
-    result = { status: 'sent', execResult: mt5.textOf(r).slice(0, 500) };
-  } catch (e) { result = { status: 'failed', execError: e.message }; }
+    const p = desk.load().proposals.find(x => x.id === id);
+    if (!p || p.status !== 'confirmed') throw new Error('proposal tidak dalam status confirmed');
+    result = { status: 'sent', execResult: (await mt5.sendOrder(p)).slice(0, 500) };
+  } catch (e) { result = { status: 'failed', execError: String(e.message).slice(0, 500) }; }
   const db = desk.load(), p = db.proposals.find(x => x.id === id);
   if (p) { Object.assign(p, result, { executedAt: Date.now() }); desk.save(db); }
   return result;
@@ -343,7 +356,13 @@ async function handleAgent(req, res, u) {
 }
 
 async function handleMt5(req, res, u) {
-  if (u.pathname === '/api/mt5/status') return send(res, 200, { url: mt5.URL, ...(await mt5.status()), mapped: Object.fromEntries(Object.keys(mt5.MAP).map(k => [k, mt5.mapped(k)])) });
+  if (u.pathname === '/api/mt5/status') return send(res, 200, { url: mt5.URL, ...(await mt5.status()), readTools: mt5.READ_TOOLS.size });
+  if (u.pathname === '/api/mt5/account') {
+    const st = await mt5.status();
+    if (!st.connected) return send(res, 503, { error: st.error });
+    const [account, pos] = await Promise.all([mt5.account(), mt5.positions()]);
+    return send(res, 200, { account, ...pos });
+  }
   if (u.pathname === '/api/mt5/tools') {
     const st = await mt5.status();
     if (!st.connected) return send(res, 503, { error: st.error });
@@ -377,22 +396,25 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/bot') return send(res, 200, await botStatus());
     if (u.pathname === '/api/analysis') {
-      const symbol = (u.searchParams.get('symbol') || 'BTCUSDT').toUpperCase();
+      const isMt5 = u.searchParams.get('source') === 'mt5';
+      const rawSym = u.searchParams.get('symbol') || 'BTCUSDT';
+      const symbol = isMt5 ? rawSym : rawSym.toUpperCase();
       const interval = u.searchParams.get('interval') || '5';
       const category = u.searchParams.get('category') || 'linear';
-      if (!/^[A-Z0-9]{3,20}$/.test(symbol)) return send(res, 400, { error: 'symbol tidak valid' });
-      if (!INTERVALS.has(interval)) return send(res, 400, { error: 'interval tidak valid' });
+      if (isMt5 ? !desk.SYMBOL_RE.test(symbol) : !/^[A-Z0-9]{3,20}$/.test(symbol)) return send(res, 400, { error: 'symbol tidak valid' });
+      if (!INTERVALS.has(interval) || (isMt5 && !mt5.TF[interval])) return send(res, 400, { error: 'interval tidak valid' });
       if (!CATEGORIES.has(category)) return send(res, 400, { error: 'category tidak valid' });
       const htfInterval = HTF[interval];
+      const fetchC = tf => (isMt5 ? mt5.candles(symbol, tf, 500) : getKlines(category, symbol, tf));
       const [candles, htfCandles] = await Promise.all([
-        getKlines(category, symbol, interval),
-        htfInterval ? getKlines(category, symbol, htfInterval).catch(() => null) : null,
+        fetchC(interval),
+        htfInterval ? fetchC(htfInterval).catch(() => null) : null,
       ]);
       if (candles.length < 60) return send(res, 422, { error: 'data candle terlalu sedikit' });
       const analysis = analyze(candles);
       const bbma = buildBBMA(candles, htfCandles, htfInterval);
       return send(res, 200, {
-        symbol, interval, category, candles, analysis, bbma,
+        symbol, interval, category, source: isMt5 ? 'mt5' : 'bybit', candles, analysis, bbma,
         plan: buildPlan(bbma, analysis.values.atr, analysis.values.price),
         serverTime: Date.now(),
       });

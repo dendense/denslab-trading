@@ -36,7 +36,7 @@ const srcOf = sym => (/^[A-Z0-9]{2,20}(USDT|USDC|PERP)$/.test(sym) ? 'bybit' : '
 // ===== State tab chart =====
 let tabs = [], active = 0;
 try { tabs = JSON.parse(store.get('desk-tabs', '[]')) || []; active = +store.get('desk-active', '0') || 0; } catch (e) { tabs = []; }
-if (!tabs.length) tabs = [{ symbol: 'BTCUSDT', interval: '60' }, { symbol: 'ETHUSDT', interval: '60' }, { symbol: 'XAUUSDT', interval: '240' }];
+if (!tabs.length) tabs = [{ symbol: 'XAUUSDm', interval: '60' }, { symbol: 'USTECm', interval: '60' }, { symbol: 'BTCUSDT', interval: '60' }];
 if (active >= tabs.length) active = 0;
 const cur = () => tabs[active];
 const saveTabs = () => { store.set('desk-tabs', JSON.stringify(tabs)); store.set('desk-active', String(active)); };
@@ -107,16 +107,14 @@ function chartMsg(text) { const m = $('chartMsg'); m.textContent = text || ''; m
 
 let loadSeq = 0;
 async function loadChart(fit) {
-  const t = cur(), seq = ++loadSeq;
-  if (srcOf(t.symbol) === 'mt5') {
+  const t = cur(), seq = ++loadSeq, isMt5 = srcOf(t.symbol) === 'mt5';
+  if (isMt5 && !mt5State.connected) {
     data = null; candles.setData([]); volume.setData([]); emas.forEach(s => s.setData([]));
-    chartMsg(mt5State.connected
-      ? `${t.symbol}: data chart MT5 belum dipetakan. Agent tetap bisa dipakai untuk simbol Bybit.`
-      : `${t.symbol} adalah simbol MT5. Jalankan MetaTrader 5 (AutoTrading mati) supaya data broker bisa dibaca.`);
+    chartMsg(`${t.symbol} adalah simbol MT5. ${mt5State.error || 'MT5 tidak terhubung'}.`);
     renderLines(); return;
   }
   try {
-    const d = await api(`/api/analysis?symbol=${encodeURIComponent(t.symbol)}&interval=${t.interval}`);
+    const d = await api(`/api/analysis?symbol=${encodeURIComponent(t.symbol)}&interval=${t.interval}${isMt5 ? '&source=mt5' : ''}`);
     if (seq !== loadSeq) return;
     data = d; chartMsg('');
     candles.setData(d.candles);
@@ -131,10 +129,10 @@ async function loadChart(fit) {
     const open = (d.candles.find(c => c.time >= dayStart) || d.candles[0]).open;
     const chg = (last.close - open) / open * 100;
     $('symChg').textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`; $('symChg').className = 'num ' + (chg >= 0 ? 'pos' : 'neg');
-    $('stBybit').className = 'live ok';
+    if (!isMt5) $('stBybit').className = 'live ok';
     renderLines();
   } catch (e) {
-    $('stBybit').className = 'live bad';
+    if (!isMt5) $('stBybit').className = 'live bad';
     if (seq === loadSeq) chartMsg('Gagal memuat data: ' + e.message);
   }
 }
@@ -318,7 +316,19 @@ function renderDock() {
       { t: p.reason || p.execError || p.execResult || '', cls: 'wrap' }, statusChip(p.status),
       p.status === 'pending' ? (() => { const s = el('span'); s.append(btn('Konfirmasi', () => decide(p, 'confirm'), 'ok'), ' ', btn('Tolak', () => decide(p, 'reject'))); return s; })() : '',
     ])));
-    body.append(el('div', mt5State.connected ? 'Posisi MT5 tampil di sini setelah tool posisi MT5 dipetakan.' : 'MT5 tidak berjalan: posisi akun belum bisa dibaca.', 'muted formrow'));
+    body.append(el('h4', 'Posisi & order MT5', 'formrow'));
+    if (!mt5State.connected) body.append(el('div', `MT5: ${mt5State.error || 'tidak terhubung'}`, 'muted'));
+    else if (!acct) body.append(el('div', 'Memuat…', 'muted'));
+    else if (!acct.positions.length && !acct.orders.length) body.append(el('div', 'Tidak ada posisi atau order terbuka.', 'empty'));
+    else {
+      const pick = (x, ks) => { for (const k of ks) if (x[k] != null && x[k] !== '') return x[k]; return null; };
+      const rows = [...acct.positions.map(x => ['posisi', x]), ...acct.orders.map(x => ['order', x])].map(([kind, x]) => {
+        const pl = pick(x, ['profit']);
+        return [kind, pick(x, ['ticket', 'position_ticket', 'order_ticket']), pick(x, ['symbol']), pick(x, ['type']), pick(x, ['volume', 'volume_current', 'volume_initial']),
+          fmt(pick(x, ['price_open', 'price'])), fmt(pick(x, ['sl'])), fmt(pick(x, ['tp'])), fmt(pick(x, ['price_current'])), pl == null ? '-' : { t: fmt(pl), cls: pl >= 0 ? 'pos' : 'neg' }];
+      });
+      body.append(table(['Jenis', 'Ticket', 'Simbol', 'Tipe', 'Lot', 'Open', 'SL', 'TP', 'Harga', 'Profit'], rows));
+    }
   } else if (dockTab === 'plans') {
     const list = d.plans.slice().reverse();
     if (!list.length) body.append(el('div', 'Belum ada plan. Minta agent: "analisa BTC H1 dan buat plan".', 'empty'));
@@ -523,14 +533,32 @@ $('input').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isCompo
 $('modelSel').value = store.get('desk-model', 'opus');
 $('modelSel').onchange = e => store.set('desk-model', e.target.value);
 
-// ===== Status MT5 =====
-let mt5State = { connected: false };
+// ===== Status MT5 + akun =====
+let mt5State = { connected: false }, acct = null;
 async function pollMt5() {
+  const was = mt5State.connected;
   try {
     mt5State = await api('/api/mt5/status');
-    $('stMt5').className = 'live ' + (mt5State.connected ? 'ok' : 'bad');
-    $('stMt5Txt').textContent = mt5State.connected ? `MT5 terhubung${mt5State.server && mt5State.server.name ? ' · ' + mt5State.server.name : ''}` : `MT5: ${mt5State.error || 'tidak terhubung'}`;
-  } catch (e) { $('stMt5').className = 'live bad'; }
+  } catch (e) { mt5State = { connected: false, error: e.message }; }
+  $('stMt5').className = 'live ' + (mt5State.connected ? 'ok' : 'bad');
+  $('stMt5Txt').textContent = mt5State.connected ? 'MT5 terhubung' : `MT5: ${mt5State.error || 'tidak terhubung'}`;
+  if (mt5State.connected !== was && srcOf(cur().symbol) === 'mt5') loadChart(true);
+  pollAccount();
+}
+async function pollAccount() {
+  const box = $('acct');
+  if (!mt5State.connected) { acct = null; box.textContent = ''; return; }
+  try {
+    acct = await api('/api/mt5/account');
+    const a = acct.account, cur$ = a.currency || '';
+    const fl = Number(a.profit) || 0;
+    box.innerHTML = '';
+    for (const [k, v] of [['Balance', a.balance], ['Equity', a.equity], ['Margin', a.margin], ['Free', a.margin_free]]) { box.append(el('span', k + ' ', 'muted'), el('span', `${fmt(v)} ${cur$}  `, 'num')); }
+    box.append(el('span', 'Floating ', 'muted'), el('span', `${fl >= 0 ? '+' : ''}${fmt(fl)}  `, 'num ' + (fl >= 0 ? 'pos' : 'neg')));
+    const demo = /demo|contest/i.test(String(a.type)) || /trial|demo/i.test(String(a.server));
+    box.append(el('span', `${demo ? 'DEMO' : 'REAL'} · ${a.server || ''}`, 'chip ' + (demo ? '' : 'neg')));
+    if (dockTab === 'trade') renderDock();
+  } catch (e) { box.textContent = ''; }
 }
 
 // ===== Mulai =====
@@ -541,3 +569,4 @@ pollDesk().then(loadThread);
 setInterval(() => loadChart(false), 10000);
 setInterval(pollDesk, 3000);
 setInterval(pollMt5, 15000);
+setInterval(() => { if (mt5State.connected) pollAccount(); }, 5000);
