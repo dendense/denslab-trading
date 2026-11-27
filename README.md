@@ -145,7 +145,7 @@ flowchart LR
 |---|---|
 | **Data, bukan gambar** | Overview D1/H4/H1/M15 sekitar 1,4 ribu karakter (kira-kira 500 token): tren EMA, RSI, swing HH/LH/HL/LL, S/R. `get_chart` memberi OHLCV ringkas dalam WIB |
 | **Agent terkunci** | `claude -p` dengan system prompt sendiri. Hanya tools Denslab + WebSearch/WebFetch: tanpa shell, tanpa file, tanpa `.env` |
-| **Meja** | Plan (zona, SL, TP1/TP2, invalidasi), gambar (garis, zona, panah, label), alert harga, journal, dan riwayat run dengan token/biaya |
+| **Meja** | Plan (zona, SL, TP1/TP2, invalidasi), alert harga, journal, riwayat run dengan token/biaya, dan rail tools gambar: trendline, panah, garis horizontal/vertikal, rectangle, fibonacci, teks, ukur, penghapus |
 | **MetaTrader 5** | MCP bawaan terminal (`127.0.0.1:22346`, Bearer `MT5_MCP_TOKEN`). Dari 104 tool MT5, server hanya mengizinkan 22 yang read-only; tool file, web, chart, service, dan trade tidak pernah dipanggil untuk agent |
 | **Order ke akun real** | Tidak pernah otomatis. Proposal wajib SL, kedaluwarsa 15 menit, dicek `trade_check_*` (fail-closed), dan dikirim setelah kamu klik Konfirmasi |
 
