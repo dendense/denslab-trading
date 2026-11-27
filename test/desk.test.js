@@ -52,9 +52,17 @@ t('alert terpicu sekali saat harga menyentuh', () => {
 t('gambar trend butuh time2 > time; zone butuh price2', () => {
   const db = desk.DEFAULT_DB();
   assert.ok(desk.addDrawing(db, { symbol: 'BTCUSDT', kind: 'zone', price: 60500 }).error);
-  assert.ok(desk.addDrawing(db, { symbol: 'BTCUSDT', kind: 'trend', price: 1, price2: 2, time: 200, time2: 100 }).error);
+  assert.ok(desk.addDrawing(db, { symbol: 'BTCUSDT', kind: 'trend', price: 1, price2: 2, time: 200, time2: 200 }).error);
+  const rev = desk.addDrawing(db, { symbol: 'BTCUSDT', kind: 'trend', price: 1, price2: 2, time: 200, time2: 100 }).drawing;
+  assert.deepStrictEqual([rev.time, rev.price, rev.time2, rev.price2], [100, 2, 200, 1], 'trend kanan-ke-kiri ditukar');
+  const fib = desk.addDrawing(db, { symbol: 'BTCUSDT', kind: 'fib', price: 100, price2: 80, time: 300, time2: 200, by: 'user' }).drawing;
+  assert.deepStrictEqual([fib.time, fib.time2, fib.price, fib.price2, fib.by], [200, 300, 100, 80, 'user'], 'fib: waktu ditukar, harga tetap');
+  assert.ok(desk.addDrawing(db, { symbol: 'BTCUSDT', kind: 'vline', time: 1763700000 }).drawing, 'vline tanpa harga');
+  assert.ok(desk.addDrawing(db, { symbol: 'BTCUSDT', kind: 'rect', price: 1, price2: 1, time: 1, time2: 2 }).error, 'rect tinggi nol');
+  desk.clearDrawings(db, 'BTCUSDT');
   assert.ok(desk.addDrawing(db, { symbol: 'BTCUSDT', kind: 'trend', price: 60900, price2: 57000, time: 1763700000, time2: 1763730000 }).drawing);
-  assert.strictEqual(desk.clearDrawings(db, 'BTCUSDT').removed, 1);
+  assert.ok(desk.addDrawing(db, { symbol: 'BTCUSDT', kind: 'hline', price: 5 }).drawing);
+  assert.strictEqual(desk.clearDrawings(db, 'BTCUSDT').removed, 2);
 });
 
 t('proposal: tanpa SL ditolak, token wajib cocok, kedaluwarsa 15 menit', () => {

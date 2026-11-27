@@ -5,135 +5,172 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Denslab Desk</title>
 <style>
-  /* Token sama dengan dashboard: datar, kedalaman = lapisan warna solid. */
+  /* Token sama dengan dashboard: datar, kedalaman = lapisan warna solid. Spacing kelipatan 4px. */
   :root, :root[data-theme="dark"] {
-    --bg:#0d0f13; --s1:#14171d; --s2:#1b1f27; --s3:#262b36; --text:#e8ebf0; --muted:#8a93a3;
+    --bg:#0d0f13; --s1:#14171d; --s2:#1b1f27; --s3:#262b36; --line:#20242d; --text:#e8ebf0; --muted:#8a93a3;
     --up:#2ebd85; --down:#f6465d; --warn:#f0b90b; --accent:#3b82f6; --on-accent:#ffffff; --seg-on:#2f3644; --cyan:#22d3ee;
   }
   :root[data-theme="light"] {
-    --bg:#e9ecf1; --s1:#ffffff; --s2:#f1f3f7; --s3:#e2e6ed; --text:#181c23; --muted:#667085;
+    --bg:#e9ecf1; --s1:#ffffff; --s2:#f1f3f7; --s3:#e2e6ed; --line:#e6e9ef; --text:#181c23; --muted:#667085;
     --up:#0e9f6e; --down:#e0314a; --warn:#b7791f; --accent:#2563eb; --on-accent:#ffffff; --seg-on:#ffffff; --cyan:#0891b2;
   }
-  :root { --ctl:30px; --r:8px; --r-in:6px; }
+  :root { --ctl:32px; --r:8px; --r-in:6px; --sp1:4px; --sp2:8px; --sp3:12px; --sp4:16px; --sp5:24px; --rail:52px; --chat:400px; }
   * { box-sizing:border-box; }
   html { color-scheme:dark; } :root[data-theme="light"] { color-scheme:light; }
   html, body { height:100%; }
-  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; -webkit-font-smoothing:antialiased; overflow:hidden; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; -webkit-font-smoothing:antialiased; overflow:hidden; }
   ::-webkit-scrollbar { width:8px; height:8px; } ::-webkit-scrollbar-thumb { background:var(--s3); border-radius:4px; } ::-webkit-scrollbar-track { background:transparent; }
   .pos { color:var(--up); } .neg { color:var(--down); } .w { color:var(--warn); } .muted { color:var(--muted); }
   .num { font-variant-numeric:tabular-nums; }
   button, input, select, textarea { font:inherit; color:var(--text); border:0; outline:0; }
-  button { background:var(--s2); border-radius:var(--r); padding:5px 10px; cursor:pointer; transition:background .15s; white-space:nowrap; }
+  button { background:var(--s2); border-radius:var(--r); height:var(--ctl); padding:0 var(--sp3); cursor:pointer; transition:background .15s, color .15s; white-space:nowrap; display:inline-flex; align-items:center; gap:var(--sp2); }
   button:hover:not(:disabled) { background:var(--s3); }
   button:disabled { opacity:.4; cursor:not-allowed; }
   button.primary { background:var(--accent); color:var(--on-accent); font-weight:600; }
   button.ok { background:var(--up); color:#fff; font-weight:600; } button.bad { background:var(--down); color:#fff; font-weight:600; }
   button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-  input, select { background:var(--s2); border-radius:var(--r); padding:5px 8px; }
+  input, select { background:var(--s2); border-radius:var(--r); height:var(--ctl); padding:0 var(--sp3); }
   a { color:var(--accent); }
-  .chip { display:inline-block; padding:1px 7px; border-radius:var(--r-in); font-size:11px; font-weight:600; background:var(--s3); color:var(--muted); }
+  svg.i { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+  .chip { display:inline-flex; align-items:center; height:20px; padding:0 var(--sp2); border-radius:var(--r-in); font-size:11px; font-weight:600; background:var(--s3); color:var(--muted); }
   .chip.pos { background:color-mix(in srgb, var(--up) 18%, transparent); color:var(--up); }
   .chip.neg { background:color-mix(in srgb, var(--down) 18%, transparent); color:var(--down); }
   .chip.w { background:color-mix(in srgb, var(--warn) 18%, transparent); color:var(--warn); }
-  .seg { display:inline-flex; gap:2px; background:var(--s2); border-radius:var(--r); padding:3px; }
-  .seg button { background:transparent; padding:3px 9px; border-radius:var(--r-in); color:var(--muted); }
+  .seg { display:inline-flex; gap:2px; background:var(--s2); border-radius:var(--r); padding:3px; height:var(--ctl); align-items:center; }
+  .seg button { background:transparent; height:26px; padding:0 var(--sp3); border-radius:var(--r-in); color:var(--muted); }
   .seg button.on { background:var(--seg-on); color:var(--text); font-weight:600; }
-  .live { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--muted); margin-right:6px; vertical-align:0; }
+  .live { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--muted); margin-right:var(--sp2); }
   .live.ok { background:var(--up); } .live.bad { background:var(--down); } .live.w { background:var(--warn); }
 
-  /* ===== Kerangka: tab chart di atas, chart + dock kiri, chat kanan, status bar bawah ===== */
-  #app { display:grid; height:100vh; grid-template-columns:minmax(0,1fr) 400px; grid-template-rows:auto auto minmax(0,1fr) auto auto; }
-  #tabsBar { grid-column:1 / 3; display:flex; align-items:center; gap:4px; padding:6px 10px 0; background:var(--bg); overflow-x:auto; }
-  .brand { display:flex; align-items:center; gap:8px; margin-right:8px; font-weight:700; white-space:nowrap; }
-  .logo { width:24px; height:24px; border-radius:7px; background:var(--accent); display:grid; place-items:center; }
-  .logo svg { width:15px; height:15px; stroke:#fff; fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
-  .ctab { display:flex; align-items:center; gap:6px; padding:6px 8px 6px 12px; border-radius:8px 8px 0 0; background:transparent; color:var(--muted); }
+  /* ===== Kerangka =====
+     baris: tab · toolbar · chart · dock · status | kolom: rail · chart/dock · chat */
+  #app { display:grid; height:100vh; gap:1px; background:var(--line);
+    grid-template-columns:var(--rail) minmax(0,1fr) var(--chat);
+    grid-template-rows:auto auto minmax(0,1fr) auto auto; }
+  #app > * { background:var(--s1); }
+  #tabsBar { grid-column:1 / 4; grid-row:1; display:flex; align-items:flex-end; gap:var(--sp1); padding:var(--sp2) var(--sp4) 0; background:var(--bg); overflow-x:auto; }
+  .brand { display:flex; align-items:center; gap:var(--sp2); margin:0 var(--sp4) var(--sp2) 0; font-weight:700; font-size:14px; white-space:nowrap; color:inherit; text-decoration:none; }
+  .logo { width:26px; height:26px; border-radius:7px; background:var(--accent); display:grid; place-items:center; }
+  .logo svg { width:16px; height:16px; stroke:#fff; fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+  #ctabs { display:flex; gap:2px; }
+  .ctab { height:38px; padding:0 var(--sp2) 0 var(--sp4); border-radius:10px 10px 0 0; background:transparent; color:var(--muted); }
   .ctab.on { background:var(--s1); color:var(--text); font-weight:600; }
-  .ctab .x { opacity:.5; padding:0 4px; border-radius:4px; } .ctab .x:hover { opacity:1; background:var(--s3); }
-  #addTab { width:28px; padding:4px 0; background:transparent; color:var(--muted); }
-  #tabSearch { width:130px; display:none; } #tabSearch.show { display:inline-block; }
-  .tabs-right { margin-left:auto; display:flex; gap:6px; align-items:center; }
-  #toolbar { grid-column:1 / 2; display:flex; align-items:center; gap:8px; padding:6px 10px; background:var(--s1); flex-wrap:wrap; }
-  #symName { font-weight:700; font-size:14px; } #symPrice { font-weight:600; }
-  #chartWrap { grid-column:1 / 2; position:relative; background:var(--s1); min-height:200px; }
+  .ctab .x { opacity:.5; padding:0 var(--sp1); border-radius:4px; line-height:1; } .ctab .x:hover { opacity:1; background:var(--s3); }
+  #addTab { width:34px; padding:0; justify-content:center; background:transparent; color:var(--muted); margin-bottom:3px; }
+  #tabSearch { width:160px; display:none; margin-bottom:3px; } #tabSearch.show { display:inline-block; }
+  .tabs-right { margin-left:auto; display:flex; gap:var(--sp2); align-items:center; padding-bottom:var(--sp2); }
+  #acctSel { max-width:300px; }
+
+  #toolbar { grid-column:1 / 3; grid-row:2; display:flex; align-items:center; gap:var(--sp3); padding:var(--sp3) var(--sp4); flex-wrap:wrap; }
+  #symName { font-weight:700; font-size:15px; } #symPrice { font-weight:600; font-size:15px; }
+  .tb-spacer { flex:1; }
+
+  /* Rail tools gambar */
+  #rail { grid-column:1; grid-row:3; display:flex; flex-direction:column; align-items:center; gap:var(--sp1); padding:var(--sp3) 0; overflow-y:auto; }
+  #rail button { width:36px; height:36px; padding:0; justify-content:center; background:transparent; color:var(--muted); border-radius:var(--r); }
+  #rail button:hover { background:var(--s2); color:var(--text); }
+  #rail button.on { background:color-mix(in srgb, var(--accent) 22%, transparent); color:var(--accent); }
+  #rail .sep { width:24px; height:1px; background:var(--s3); margin:var(--sp2) 0; flex:none; }
+  #rail .grow { flex:1; }
+  #colorBtn { position:relative; }
+  #colorBtn i { width:16px; height:16px; border-radius:50%; border:2px solid var(--s1); box-shadow:0 0 0 1px var(--s3); }
+  #colorPop { position:fixed; z-index:30; display:none; grid-template-columns:repeat(4, 22px); gap:var(--sp2); padding:var(--sp3); background:var(--s2); border-radius:var(--r); box-shadow:0 8px 24px rgba(0,0,0,.35); }
+  #colorPop.show { display:grid; }
+  #colorPop button { width:22px; height:22px; padding:0; border-radius:50%; }
+
+  #chartWrap { grid-column:2; grid-row:3; position:relative; min-height:220px; }
   #chart { position:absolute; inset:0; }
-  #overlay { position:absolute; inset:0; pointer-events:none; z-index:3; }
-  #legend { position:absolute; left:10px; top:6px; z-index:4; font-size:12px; pointer-events:none; }
-  #chartMsg { position:absolute; inset:0; display:none; place-items:center; z-index:5; color:var(--muted); text-align:center; padding:20px; background:color-mix(in srgb, var(--s1) 85%, transparent); }
+  #overlay { position:absolute; left:0; top:0; z-index:3; pointer-events:none; }
+  #overlay.drawing { pointer-events:auto; cursor:crosshair; }
+  #overlay.erasing { pointer-events:auto; cursor:not-allowed; }
+  #legend { position:absolute; left:var(--sp4); top:var(--sp3); z-index:4; font-size:12px; pointer-events:none; }
+  #hint { position:absolute; left:50%; bottom:calc(var(--sp5) + var(--sp4)); transform:translateX(-50%); z-index:6; display:none; padding:var(--sp1) var(--sp3); border-radius:var(--r); background:var(--s3); color:var(--text); font-size:12px; pointer-events:none; }
+  #hint.show { display:block; }
+  #textInput { position:absolute; z-index:7; display:none; width:220px; height:30px; font-size:12px; background:var(--s2); box-shadow:0 0 0 1px var(--accent); }
+  #chartMsg { position:absolute; inset:0; display:none; place-items:center; z-index:5; color:var(--muted); text-align:center; padding:var(--sp5); background:color-mix(in srgb, var(--s1) 85%, transparent); }
   #chartMsg.show { display:grid; }
-  #dock { grid-column:1 / 2; background:var(--s1); border-top:1px solid var(--s2); display:flex; flex-direction:column; height:250px; min-height:36px; }
-  #dock.min { height:36px; }
-  #dockTabs { display:flex; align-items:center; gap:2px; padding:4px 8px; }
-  #dockTabs button { background:transparent; color:var(--muted); padding:5px 10px; }
-  #dockTabs button.on { color:var(--text); font-weight:600; box-shadow:inset 0 -2px 0 var(--accent); border-radius:0; }
-  #dockTabs .cnt { margin-left:4px; } #dockTabs .cnt[hidden] { display:none; }
-  #dockBody { flex:1; overflow:auto; padding:0 10px 10px; }
+
+  #dock { grid-column:1 / 3; grid-row:4; display:flex; flex-direction:column; height:270px; min-height:44px; }
+  #dock.min { height:44px; }
+  #dockTabs { display:flex; align-items:center; gap:var(--sp1); padding:0 var(--sp3); border-bottom:1px solid var(--line); min-height:44px; }
+  #dockTabs button { background:transparent; color:var(--muted); height:44px; padding:0 var(--sp3); border-radius:0; }
+  #dockTabs button.on { color:var(--text); font-weight:600; box-shadow:inset 0 -2px 0 var(--accent); }
+  #dockTabs .cnt[hidden] { display:none; }
+  #dockBody { flex:1; overflow:auto; padding:var(--sp2) var(--sp4) var(--sp4); }
   #dock.min #dockBody { display:none; }
+  #dock h4 { margin:var(--sp3) 0 var(--sp2); font-size:13px; }
   table.log { width:100%; border-collapse:collapse; font-size:12px; }
-  table.log th { text-align:left; color:var(--muted); font-weight:500; padding:6px 8px; position:sticky; top:0; background:var(--s1); }
-  table.log td { padding:6px 8px; white-space:nowrap; border-top:1px solid var(--s2); vertical-align:top; }
-  table.log td.wrap { white-space:normal; min-width:220px; }
-  table.log button { padding:2px 8px; font-size:11px; }
-  .empty { color:var(--muted); padding:24px 0; text-align:center; }
-  .formrow { display:flex; gap:6px; align-items:center; padding:8px 0; flex-wrap:wrap; }
-  #status { grid-column:1 / 3; display:flex; gap:16px; align-items:center; padding:4px 12px; font-size:11px; color:var(--muted); background:var(--bg); }
+  table.log th { text-align:left; color:var(--muted); font-weight:500; padding:var(--sp2) var(--sp3); position:sticky; top:0; background:var(--s1); white-space:nowrap; }
+  table.log td { padding:var(--sp2) var(--sp3); white-space:nowrap; border-top:1px solid var(--line); vertical-align:middle; }
+  table.log td.wrap { white-space:normal; min-width:240px; }
+  table.log button { height:26px; padding:0 var(--sp3); font-size:12px; }
+  table.log tbody tr:hover { background:var(--s2); }
+  .empty { color:var(--muted); padding:var(--sp5) 0; text-align:center; }
+  .formrow { display:flex; gap:var(--sp2); align-items:center; padding:var(--sp2) 0; flex-wrap:wrap; }
+  .formrow label { display:inline-flex; align-items:center; gap:var(--sp2); color:var(--muted); }
+
+  #status { grid-column:1 / 4; grid-row:5; display:flex; gap:var(--sp5); align-items:center; padding:var(--sp2) var(--sp4); font-size:12px; color:var(--muted); background:var(--bg); overflow-x:auto; white-space:nowrap; }
   #status .r { margin-left:auto; }
 
   /* ===== Chat agent ===== */
-  #chat { grid-column:2 / 3; grid-row:2 / 5; display:flex; flex-direction:column; background:var(--s1); border-left:1px solid var(--s2); min-height:0; }
-  #chatHead { display:flex; gap:6px; align-items:center; padding:8px 10px; border-bottom:1px solid var(--s2); }
-  #threadSel { flex:1; min-width:0; font-weight:600; background:transparent; }
-  #msgs { flex:1; overflow-y:auto; padding:12px 14px; display:flex; flex-direction:column; gap:14px; }
-  .m-user { align-self:flex-end; max-width:85%; background:var(--s3); padding:8px 11px; border-radius:12px 12px 2px 12px; white-space:pre-wrap; }
-  .m-ctx { align-self:flex-end; font-size:11px; color:var(--muted); margin-top:-10px; }
-  .m-ai { font-size:13px; line-height:1.55; }
-  .m-ai p { margin:0 0 8px; } .m-ai ul, .m-ai ol { margin:0 0 8px; padding-left:18px; } .m-ai li { margin:2px 0; }
-  .m-ai h3, .m-ai h4 { margin:10px 0 4px; font-size:13px; }
-  .m-ai code { background:var(--s2); padding:0 4px; border-radius:4px; font-size:12px; }
-  .m-ai table { border-collapse:collapse; margin:4px 0 8px; font-size:12px; } .m-ai td, .m-ai th { border:1px solid var(--s3); padding:3px 6px; }
-  .m-err { color:var(--down); font-size:12px; }
-  .m-meta { font-size:11px; color:var(--muted); margin-top:4px; }
-  details.tools { font-size:12px; color:var(--muted); margin-bottom:6px; }
-  details.tools summary { cursor:pointer; list-style:none; } details.tools summary::before { content:'›'; display:inline-block; width:12px; transition:transform .15s; }
+  #chat { grid-column:3; grid-row:2 / 5; display:flex; flex-direction:column; min-height:0; }
+  #chatHead { display:flex; gap:var(--sp2); align-items:center; padding:var(--sp3) var(--sp4); border-bottom:1px solid var(--line); }
+  #threadSel { flex:1; min-width:0; font-weight:600; background:transparent; padding-left:0; }
+  #chatHead button { width:var(--ctl); padding:0; justify-content:center; background:transparent; color:var(--muted); }
+  #chatHead button:hover { background:var(--s2); color:var(--text); }
+  #msgs { flex:1; overflow-y:auto; padding:var(--sp4) var(--sp4) var(--sp5); display:flex; flex-direction:column; gap:var(--sp4); }
+  #msgs > button { height:auto; padding:var(--sp3) var(--sp4); text-align:left; white-space:normal; line-height:1.45; }
+  .m-user { align-self:flex-end; max-width:85%; background:var(--s3); padding:var(--sp2) var(--sp3); border-radius:14px 14px 4px 14px; white-space:pre-wrap; }
+  .m-ctx { align-self:flex-end; font-size:11px; color:var(--muted); margin-top:calc(var(--sp3) * -1); }
+  .m-ai { font-size:13px; line-height:1.6; }
+  .m-ai p { margin:0 0 var(--sp3); } .m-ai ul, .m-ai ol { margin:0 0 var(--sp3); padding-left:20px; } .m-ai li { margin:var(--sp1) 0; }
+  .m-ai h4 { margin:var(--sp4) 0 var(--sp2); font-size:13px; }
+  .m-ai code { background:var(--s2); padding:0 var(--sp1); border-radius:4px; font-size:12px; }
+  .m-ai table { border-collapse:collapse; margin:var(--sp1) 0 var(--sp3); font-size:12px; } .m-ai td, .m-ai th { border:1px solid var(--s3); padding:var(--sp1) var(--sp2); }
+  .m-err { color:var(--down); font-size:12px; margin-top:var(--sp2); }
+  .m-meta { font-size:11px; color:var(--muted); margin-top:var(--sp2); }
+  details.tools { font-size:12px; color:var(--muted); margin-bottom:var(--sp2); }
+  details.tools summary { cursor:pointer; list-style:none; } details.tools summary::before { content:'›'; display:inline-block; width:14px; transition:transform .15s; }
   details.tools[open] summary::before { transform:rotate(90deg); }
-  details.tools ul { margin:4px 0 0 12px; padding:0; list-style:none; } details.tools li { font-family:ui-monospace,Menlo,monospace; font-size:11px; }
+  details.tools ul { margin:var(--sp2) 0 0 14px; padding:0; list-style:none; } details.tools li { font-family:ui-monospace,Menlo,monospace; font-size:11px; padding:2px 0; }
   .caret::after { content:'▍'; animation:blink 1s steps(1) infinite; color:var(--muted); }
   @keyframes blink { 50% { opacity:0; } }
-  #composer { padding:10px; border-top:1px solid var(--s2); }
-  #composer .box { background:var(--s2); border-radius:12px; padding:8px 10px; }
-  #input { width:100%; resize:none; background:transparent; min-height:38px; max-height:160px; }
-  #composer .row { display:flex; align-items:center; gap:6px; margin-top:4px; }
-  #modelSel { background:transparent; color:var(--muted); font-size:12px; padding:2px 4px; }
-  #ctxChip { font-size:11px; }
-  #sendBtn { margin-left:auto; width:32px; height:32px; padding:0; border-radius:50%; background:var(--accent); color:#fff; font-size:15px; }
+  #composer { padding:var(--sp3) var(--sp4) var(--sp4); border-top:1px solid var(--line); }
+  #composer .box { background:var(--s2); border-radius:14px; padding:var(--sp3) var(--sp3) var(--sp2) var(--sp4); }
+  #input { width:100%; resize:none; background:transparent; min-height:40px; max-height:160px; padding:0; }
+  #composer .row { display:flex; align-items:center; gap:var(--sp2); margin-top:var(--sp2); }
+  #modelSel { background:transparent; color:var(--muted); font-size:12px; height:28px; padding:0 var(--sp1); }
+  #sendBtn { margin-left:auto; width:34px; height:34px; padding:0; justify-content:center; border-radius:50%; background:var(--accent); color:#fff; font-size:15px; }
   #sendBtn.stop { background:var(--down); }
 
-  #toasts { position:fixed; right:420px; bottom:40px; display:flex; flex-direction:column; gap:8px; z-index:50; max-width:380px; }
-  .toast { background:var(--s3); padding:10px 14px; border-radius:8px; border-left:4px solid var(--muted); font-size:13px; }
+  #toasts { position:fixed; right:calc(var(--chat) + var(--sp5)); bottom:48px; display:flex; flex-direction:column; gap:var(--sp2); z-index:50; max-width:380px; }
+  .toast { background:var(--s3); padding:var(--sp3) var(--sp4); border-radius:var(--r); border-left:4px solid var(--muted); font-size:13px; }
   .toast.pos { border-left-color:var(--up); } .toast.neg { border-left-color:var(--down); } .toast.w { border-left-color:var(--warn); }
 
   @media (max-width: 900px) {
     body { overflow:auto; }
-    #app { height:auto; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto 60vh auto auto auto; }
-    #tabsBar, #toolbar, #chartWrap, #dock, #status { grid-column:1; }
-    #chat { grid-column:1; grid-row:auto; height:80vh; border-left:0; }
-    #toasts { right:16px; }
+    #app { height:auto; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto auto 60vh auto auto auto; }
+    #tabsBar, #toolbar, #rail, #chartWrap, #dock, #chat, #status { grid-column:1; grid-row:auto; }
+    #rail { flex-direction:row; overflow-x:auto; padding:var(--sp2) var(--sp3); }
+    #rail .sep { width:1px; height:24px; margin:0 var(--sp2); } #rail .grow { display:none; }
+    #chat { height:80vh; }
+    #toasts { right:var(--sp4); }
   }
 </style>
 </head>
 <body>
 <div id="app">
   <div id="tabsBar">
-    <a class="brand" href="/" title="Kembali ke dashboard" style="color:inherit;text-decoration:none">
+    <a class="brand" href="/" title="Kembali ke dashboard">
       <span class="logo"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 4 4-7 5 5"/></svg></span>Desk
     </a>
-    <div id="ctabs" style="display:flex;gap:2px"></div>
-    <input id="tabSearch" placeholder="BTCUSDT / XAUUSDc" maxlength="24" autocomplete="off" spellcheck="false" aria-label="Simbol tab baru">
-    <button id="addTab" title="Tab chart baru">+</button>
+    <div id="ctabs"></div>
+    <input id="tabSearch" placeholder="BTCUSDT / XAUUSDm" maxlength="24" autocomplete="off" spellcheck="false" aria-label="Simbol tab baru">
+    <button id="addTab" title="Tab chart baru" aria-label="Tab chart baru"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
     <div class="tabs-right">
       <span id="acctType" class="chip" hidden></span>
-      <select id="acctSel" title="Akun MetaTrader 5 (dari riwayat login terminal). Ganti akun akan me-restart MT5." aria-label="Akun MT5" style="max-width:260px"></select>
-      <button id="themeBtn" title="Ganti tema">◐</button>
+      <select id="acctSel" title="Akun MetaTrader 5 (dari riwayat login terminal). Ganti akun akan me-restart MT5." aria-label="Akun MT5"></select>
+      <button id="themeBtn" title="Ganti tema" aria-label="Ganti tema"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
     </div>
   </div>
 
@@ -141,15 +178,35 @@
     <span id="symName">-</span><span id="srcChip" class="chip">-</span>
     <div class="seg" id="tfs"></div>
     <span id="symPrice" class="num">-</span><span id="symChg" class="num"></span>
-    <span style="margin-left:auto"></span>
-    <button id="clearDraw" title="Hapus gambar agent di simbol ini">Hapus gambar</button>
+    <span class="tb-spacer"></span>
     <button id="toggleEma" title="Tampilkan/sembunyikan EMA 20/50/200">EMA</button>
   </div>
 
+  <nav id="rail" aria-label="Tools gambar">
+    <button data-tool="cursor" class="on" title="Kursor (V / Esc)" aria-label="Kursor"><svg class="i" viewBox="0 0 24 24"><path d="M5 3l14 8-6.5 1.8L10 19z"/></svg></button>
+    <button data-tool="trend" title="Trendline (T)" aria-label="Trendline"><svg class="i" viewBox="0 0 24 24"><path d="M5 19L19 5"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/></svg></button>
+    <button data-tool="arrow" title="Panah (A)" aria-label="Panah"><svg class="i" viewBox="0 0 24 24"><path d="M5 19L19 5M11 5h8v8"/></svg></button>
+    <button data-tool="hline" title="Garis horizontal (H)" aria-label="Garis horizontal"><svg class="i" viewBox="0 0 24 24"><path d="M3 12h18"/><circle cx="12" cy="12" r="2"/></svg></button>
+    <button data-tool="vline" title="Garis vertikal (L)" aria-label="Garis vertikal"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18"/><circle cx="12" cy="12" r="2"/></svg></button>
+    <button data-tool="rect" title="Rectangle (R)" aria-label="Rectangle"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="1.5"/></svg></button>
+    <button data-tool="fib" title="Fibonacci retracement (F)" aria-label="Fibonacci retracement"><svg class="i" viewBox="0 0 24 24"><path d="M3 5h18M3 10h18M3 14h18M3 19h18"/><path d="M5 19L19 5" stroke-dasharray="2 2.5"/></svg></button>
+    <button data-tool="text" title="Teks (X)" aria-label="Teks"><svg class="i" viewBox="0 0 24 24"><path d="M5 6V5h14v1M12 5v14M9 19h6"/></svg></button>
+    <button data-tool="measure" title="Ukur harga & bar (M)" aria-label="Ukur"><svg class="i" viewBox="0 0 24 24"><path d="M4 16L16 4l4 4L8 20z"/><path d="M8 12l2 2M11 9l2 2M14 6l2 2"/></svg></button>
+    <span class="sep"></span>
+    <button id="colorBtn" title="Warna gambar" aria-label="Warna gambar"><i></i></button>
+    <button data-tool="erase" title="Hapus satu gambar (E): klik gambarnya" aria-label="Penghapus"><svg class="i" viewBox="0 0 24 24"><path d="M8 20h12M5.5 14.5l8-8 5 5-6 6H10z"/></svg></button>
+    <button id="hideDraw" title="Sembunyikan/tampilkan gambar" aria-label="Sembunyikan gambar"><svg class="i" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <span class="grow"></span>
+    <button id="clearDraw" title="Hapus semua gambar di simbol ini" aria-label="Hapus semua gambar"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+  </nav>
+  <div id="colorPop" role="menu" aria-label="Pilih warna"></div>
+
   <div id="chartWrap">
     <div id="legend" class="num"></div>
+    <div id="hint"></div>
     <div id="chart"></div>
     <canvas id="overlay" aria-hidden="true"></canvas>
+    <input id="textInput" maxlength="80" placeholder="Teks, Enter untuk simpan" aria-label="Teks gambar">
     <div id="chartMsg"></div>
   </div>
 
@@ -161,7 +218,7 @@
       <button data-t="auto">Auto<span class="cnt chip" id="cntAuto" hidden></span></button>
       <button data-t="journal">Journal</button>
       <button data-t="runs">Runs</button>
-      <button id="dockMin" style="margin-left:auto" title="Kecilkan panel">▾</button>
+      <button id="dockMin" style="margin-left:auto" title="Kecilkan panel" aria-label="Kecilkan panel">▾</button>
     </div>
     <div id="dockBody"></div>
   </section>
@@ -169,8 +226,8 @@
   <aside id="chat">
     <div id="chatHead">
       <select id="threadSel" aria-label="Thread analisa"></select>
-      <button id="newThread" title="Thread baru">＋</button>
-      <button id="delThread" title="Hapus thread ini">🗑</button>
+      <button id="newThread" title="Thread baru" aria-label="Thread baru"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="delThread" title="Hapus thread ini" aria-label="Hapus thread"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
     </div>
     <div id="msgs"></div>
     <div id="composer">

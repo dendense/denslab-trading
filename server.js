@@ -287,7 +287,7 @@ async function handleDesk(req, res, u) {
   if (u.pathname === '/api/desk/tool') {
     const fromUi = !!req.headers.origin;
     // Dari UI hanya aksi meja ringan; data pasar & proposal order lewat agent.
-    const UI_OK = new Set(['cancel_alert', 'create_alert', 'update_plan', 'clear_drawings', 'add_journal']);
+    const UI_OK = new Set(['cancel_alert', 'create_alert', 'update_plan', 'clear_drawings', 'add_journal', 'draw']);
     if (fromUi && !UI_OK.has(body.name)) return send(res, 403, { error: 'aksi ini hanya untuk agent' });
     try {
       const r = await deskTools.call(String(body.name || ''), body.args || {}, marketCtx(body.context || {}, fromUi ? 'user' : 'agent'));

@@ -20,8 +20,8 @@ Keputusan yang mengikat ada di [DECISIONS.md](DECISIONS.md): D-12 sampai D-16.
 
 ```
 ┌ Tab chart (simbol / TF)  ·  + tab baru            [DEMO] [Pilih akun MT5 ▾] ◐ ┐
-├ Toolbar: simbol, sumber (Bybit/MT5), TF, harga, Hapus gambar, EMA  ┬ Chat agent ┤
-│ Chart: candle, EMA 20/50/200, volume, plan, zona, panah, alert     │ (thread,   │
+├ Toolbar: simbol, sumber (Bybit/MT5), TF, harga, EMA                ┬ Chat agent ┤
+│ Rail │ Chart: candle, EMA 20/50/200, volume, plan, gambar, alert   │ (thread,   │
 │                                                                    │  model,    │
 ├ Dock: Trade · Plans · Alerts · Auto · Journal · Runs               │  tools)    │
 └ Status: Bybit · MT5 · Agent · Auto · Balance/Equity/Margin · DEMO/REAL ─────────┘
@@ -30,7 +30,8 @@ Keputusan yang mengikat ada di [DECISIONS.md](DECISIONS.md): D-12 sampai D-16.
 | Bagian | Isi |
 |---|---|
 | Tab chart | Simbol Bybit (`BTCUSDT`) atau MT5 (`XAUUSDm`). Sumber ditebak dari nama: akhiran USDT/USDC/PERP = Bybit, selainnya = MT5 |
-| Chart | Waktu WIB. Plan: zona entry (oranye), SL (merah), TP (cyan), invalidasi. Gambar agent: garis, zona, panah, label. Alert: garis putus-putus kuning |
+| Chart | Waktu WIB. Plan: zona entry (oranye), SL (merah), TP (cyan), invalidasi. Gambar agent dan manual: garis, zona, trendline/panah, rectangle, fibonacci, label. Alert: garis putus-putus kuning |
+| Rail kiri | Tools gambar manual (lihat di bawah) |
 | Chat | Thread tersimpan; model Opus/Sonnet/Haiku; "Memakai N tool" bisa dibuka untuk melihat tool yang dipanggil |
 | Trade | Proposal order dari agent (Konfirmasi/Tolak) + posisi dan order terbuka di akun MT5 |
 | Plans | Semua plan, status, dan toggle "Auto demo" per plan MT5 |
@@ -38,6 +39,28 @@ Keputusan yang mengikat ada di [DECISIONS.md](DECISIONS.md): D-12 sampai D-16.
 | Auto | Nyala/mati auto trading demo, pengaturan risiko, log eksekusi |
 | Journal | Catatan kamu, agent, dan auto trader |
 | Runs | Riwayat run agent: tools, turn, durasi, token, estimasi biaya |
+
+## Tools gambar (rail kiri)
+
+| Tool | Tombol | Cara pakai |
+|---|---|---|
+| Kursor | `V` / `Esc` | Kembali ke geser/zoom chart; batalkan gambar yang sedang dibuat |
+| Trendline | `T` | Klik titik awal, lalu titik akhir |
+| Panah | `A` | Seperti trendline, dengan mata panah di ujung |
+| Garis horizontal | `H` | Klik di level harga (ada label di sumbu harga) |
+| Garis vertikal | `L` | Klik di waktu |
+| Rectangle | `R` | Klik satu sudut, lalu sudut seberangnya |
+| Fibonacci | `F` | Klik swing awal (level 1), lalu swing akhir (level 0); level 0 · 0.236 · 0.382 · 0.5 · 0.618 · 0.786 · 1 |
+| Teks | `X` | Klik posisi, ketik, Enter |
+| Ukur | `M` | Klik dua titik: selisih harga, %, dan jumlah bar (tidak disimpan) |
+| Warna | — | Warna untuk gambar berikutnya |
+| Penghapus | `E` | Klik gambar yang mau dihapus (disorot saat disentuh) |
+| Sembunyikan | — | Sembunyikan/tampilkan semua gambar (plan dan alert tetap tampil) |
+| Hapus semua | — | Hapus semua gambar di simbol aktif |
+
+Klik kanan juga membatalkan. Titik waktu dikunci ke bar terdekat. Gambar manual disimpan di meja yang sama dengan
+gambar agent (`by: user`), jadi agent bisa membacanya lewat `get_desk` dan ikut memakai level yang kamu tandai.
+Agent juga bisa menggambar `vline`, `rect`, dan `fib` lewat tool `draw`.
 
 ## Setup sekali
 
@@ -74,7 +97,7 @@ Batas agent (D-13):
 | `search_symbols` | Cari simbol di Bybit atau MT5 |
 | `get_desk` | Plan aktif, alert, gambar, proposal, journal |
 | `create_plan` / `update_plan` | Simpan plan (zona, SL, TP1/TP2, invalidasi, trigger, `auto`) dan ubah status |
-| `draw` / `clear_drawings` | Gambar `hline`, `zone`, `trend` (panah), `label`; waktu `YYYY-MM-DD HH:mm` WIB |
+| `draw` / `clear_drawings` | Gambar `hline`, `vline`, `zone`, `trend` (`arrow: true` = panah), `rect`, `fib`, `label`; waktu `YYYY-MM-DD HH:mm` WIB |
 | `create_alert` / `cancel_alert` | Alert harga di atas/di bawah level |
 | `add_journal` | Catatan |
 | `propose_order` | Proposal order MT5 (SL wajib). **Tidak terkirim** sebelum kamu klik Konfirmasi |

@@ -152,7 +152,7 @@ function renderLines() {
     if (p.tp2) add(p.tp2, COL.tp, `${tag} TP2`, 2);
     if (p.invalidation) add(p.invalidation, COL.inval, `${tag} ${p.invalidationNote || 'invalid'}`.slice(0, 48), 0, 2);
   }
-  for (const d of symItems(deskData.drawings, x => x.kind === 'hline')) add(d.price, d.color || COL.line, d.text, d.dashed ? 2 : 0);
+  if (!drawHidden) for (const d of symItems(deskData.drawings, x => x.kind === 'hline')) add(d.price, d.color || COL.line, d.text, d.dashed ? 2 : 0);
   for (const a of symItems(deskData.alerts, x => x.status === 'active')) add(a.price, COL.alert, `Alert ${a.cond === 'above' ? '↑' : '↓'} ${a.note || ''}`.slice(0, 48), 1);
   for (const p of symItems(deskData.proposals, x => x.status === 'pending')) {
     if (p.price) add(p.price, COL.prop, `Proposal #${p.id} ${p.side}`, 2);
@@ -176,6 +176,101 @@ function timeX(t) {
 }
 const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 
+// ===== Gambar di overlay =====
+const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+const DEF_COLOR = { zone: COL.zone, trend: '#58a6ff', rect: '#58a6ff', fib: '#f0a63b', vline: '#8a93a3', hline: COL.line, label: '#58a6ff', measure: '#58a6ff' };
+const FONT = '11px -apple-system,BlinkMacSystemFont,sans-serif', FONT_B = '600 11px -apple-system,BlinkMacSystemFont,sans-serif';
+let drawHidden = store.get('desk-hide-draw') === '1';
+
+// x layar → waktu unix. Di dalam data dibulatkan ke bar terdekat; di luar data diekstrapolasi dengan durasi TF.
+function xTime(x) {
+  if (!data || !data.candles.length) return null;
+  const lg = chart.timeScale().coordinateToLogical(x);
+  if (lg == null) return null;
+  const c = data.candles, n = c.length, tf = TF_SEC[cur().interval] || 3600, i = Math.round(lg);
+  if (i < 0) return c[0].time + i * tf;
+  if (i > n - 1) return c[n - 1].time + (i - (n - 1)) * tf;
+  return c[i].time;
+}
+const roundPrice = p => Number(Number(p).toPrecision(7));
+
+// Gambar satu bentuk. hl = disorot (hover penghapus / preview).
+function drawShape(ctx, d, W, H, hl) {
+  const y = p => candles.priceToCoordinate(p);
+  const color = d.color || DEF_COLOR[d.kind] || '#58a6ff';
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = hl ? 2.5 : 1.5;
+  ctx.setLineDash(d.dashed ? [5, 4] : []); ctx.font = FONT; ctx.textBaseline = 'bottom';
+  const k = d.kind;
+  if (k === 'hline') {
+    // Garis tersimpan sudah digambar sebagai price line (ada label di sumbu); overlay hanya untuk preview/sorotan.
+    if (!hl) return;
+    const py = y(d.price); if (py == null) return;
+    ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(W, py); ctx.stroke();
+  } else if (k === 'vline') {
+    const x = timeX(d.time); if (x == null) return;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+    if (d.text) { ctx.textBaseline = 'top'; ctx.fillText(d.text, x + 6, 8); }
+  } else if (k === 'zone') {
+    const a = y(d.price), b = y(d.price2); if (a == null || b == null) return;
+    ctx.fillStyle = hexA(color, hl ? 0.2 : 0.1); ctx.fillRect(0, Math.min(a, b), W, Math.abs(a - b) || 1);
+    if (d.text) { ctx.fillStyle = color; ctx.fillText(d.text, 8, Math.min(a, b) - 2); }
+  } else if (k === 'trend') {
+    const x1 = timeX(d.time), x2 = timeX(d.time2), y1 = y(d.price), y2 = y(d.price2);
+    if ([x1, x2, y1, y2].some(v => v == null)) return;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
+    if (d.arrow) {
+      const ang = Math.atan2(y2 - y1, x2 - x1), L = 10;
+      ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - L * Math.cos(ang - 0.45), y2 - L * Math.sin(ang - 0.45));
+      ctx.moveTo(x2, y2); ctx.lineTo(x2 - L * Math.cos(ang + 0.45), y2 - L * Math.sin(ang + 0.45)); ctx.stroke();
+    }
+    if (hl) for (const [px, py] of [[x1, y1], [x2, y2]]) { ctx.beginPath(); ctx.arc(px, py, 3.5, 0, 7); ctx.fill(); }
+    if (d.text) { const tw = ctx.measureText(d.text).width; ctx.fillText(d.text, Math.max(4, Math.min(x1 + 6, W - tw - 4)), y1 - 6); }
+  } else if (k === 'rect') {
+    const x1 = timeX(d.time), x2 = timeX(d.time2), y1 = y(d.price), y2 = y(d.price2);
+    if ([x1, x2, y1, y2].some(v => v == null)) return;
+    const L = Math.min(x1, x2), T = Math.min(y1, y2), w = Math.abs(x2 - x1), h = Math.abs(y2 - y1);
+    ctx.fillStyle = hexA(color, hl ? 0.22 : 0.12); ctx.fillRect(L, T, w, h);
+    ctx.strokeRect(L, T, w, h);
+    if (d.text) { ctx.fillStyle = color; ctx.textBaseline = 'top'; ctx.fillText(d.text, L + 6, T + 4); }
+  } else if (k === 'fib') {
+    const x1 = timeX(d.time), x2 = timeX(d.time2); if (x1 == null || x2 == null) return;
+    const L = Math.min(x1, x2), R = Math.max(Math.max(x1, x2), L + 120);
+    ctx.setLineDash([]);
+    FIB_LEVELS.forEach((lv, i) => {
+      const p = d.price2 + (d.price - d.price2) * lv, py = y(p); if (py == null) return;
+      if (i > 0) {
+        const pPrev = d.price2 + (d.price - d.price2) * FIB_LEVELS[i - 1], yPrev = y(pPrev);
+        if (yPrev != null) { ctx.fillStyle = hexA(color, i % 2 ? 0.07 : 0.03); ctx.fillRect(L, Math.min(py, yPrev), R - L, Math.abs(py - yPrev)); }
+      }
+      ctx.strokeStyle = lv === 0.5 || lv === 0.618 ? color : hexA(color, 0.7); ctx.lineWidth = hl ? 2 : 1;
+      ctx.beginPath(); ctx.moveTo(L, py); ctx.lineTo(R, py); ctx.stroke();
+      ctx.fillStyle = color; ctx.fillText(`${lv} (${fmt(p)})`, L + 4, py - 2);
+    });
+    ctx.strokeStyle = hexA(color, 0.5); ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
+    const ya = y(d.price), yb = y(d.price2);
+    if (ya != null && yb != null) { ctx.beginPath(); ctx.moveTo(x1, ya); ctx.lineTo(x2, yb); ctx.stroke(); }
+    if (d.text) { ctx.fillStyle = color; ctx.fillText(d.text, L + 4, Math.min(y(d.price), y(d.price2)) - 16); }
+  } else if (k === 'label') {
+    const x = timeX(d.time), py = y(d.price); if (x == null || py == null) return;
+    ctx.font = FONT_B; const s = d.text || '•', tw = ctx.measureText(s).width;
+    if (hl) { ctx.fillStyle = hexA(color, 0.18); ctx.fillRect(x - tw / 2 - 4, py - 18, tw + 8, 16); ctx.fillStyle = color; }
+    ctx.fillText(s, x - tw / 2, py - 4);
+  } else if (k === 'measure') {
+    const x1 = timeX(d.time), x2 = timeX(d.time2), y1 = y(d.price), y2 = y(d.price2);
+    if ([x1, x2, y1, y2].some(v => v == null)) return;
+    const up = d.price2 >= d.price, col = up ? '#2ebd85' : '#f6465d';
+    ctx.fillStyle = hexA(col, 0.16); ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+    ctx.strokeStyle = col; ctx.setLineDash([4, 3]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
+    const diff = d.price2 - d.price, pct = diff / d.price * 100, bars = Math.round((d.time2 - d.time) / (TF_SEC[cur().interval] || 3600));
+    const s = `${diff >= 0 ? '+' : ''}${fmt(diff)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%) · ${bars} bar`;
+    ctx.font = FONT_B; const tw = ctx.measureText(s).width, bx = Math.min(Math.max(4, (x1 + x2) / 2 - tw / 2 - 6), W - tw - 16), by = Math.min(y1, y2) - 26;
+    ctx.fillStyle = col; ctx.fillRect(bx, Math.max(2, by), tw + 12, 20);
+    ctx.fillStyle = '#0d0f13'; ctx.textBaseline = 'middle'; ctx.fillText(s, bx + 6, Math.max(2, by) + 10);
+  }
+  ctx.setLineDash([]);
+}
+
 let ovRaf = 0;
 function drawOverlay() { if (!ovRaf) ovRaf = requestAnimationFrame(paintOverlay); }
 function paintOverlay() {
@@ -185,37 +280,19 @@ function paintOverlay() {
   cv.width = size.width * dpr; cv.height = size.height * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, size.width, size.height);
-  if (!deskData || !data) return;
-  const y = p => candles.priceToCoordinate(p);
-  const W = size.width;
-  ctx.font = '11px -apple-system,BlinkMacSystemFont,sans-serif'; ctx.textBaseline = 'bottom';
-  const band = (p1, p2, color, label) => {
-    const a = y(p1), b = y(p2); if (a == null || b == null) return;
-    ctx.fillStyle = hexA(color, 0.1); ctx.fillRect(0, Math.min(a, b), W, Math.abs(a - b) || 1);
-    if (label) { ctx.fillStyle = color; ctx.fillText(label, 8, Math.min(a, b) - 2); }
-  };
-  for (const p of symItems(deskData.plans, x => x.status === 'active' || x.status === 'triggered')) band(p.entryFrom, p.entryTo, COL.zone, '');
-  for (const d of symItems(deskData.drawings)) {
-    const color = d.color || (d.kind === 'zone' ? COL.zone : '#58a6ff');
-    if (d.kind === 'zone') band(d.price, d.price2, color, d.text);
-    else if (d.kind === 'trend') {
-      const x1 = timeX(d.time), x2 = timeX(d.time2), y1 = y(d.price), y2 = y(d.price2);
-      if ([x1, x2, y1, y2].some(v => v == null)) continue;
-      ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash(d.dashed ? [5, 4] : []);
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.setLineDash([]);
-      if (d.arrow) {
-        const ang = Math.atan2(y2 - y1, x2 - x1), L = 9;
-        ctx.beginPath(); ctx.moveTo(x2, y2);
-        ctx.lineTo(x2 - L * Math.cos(ang - 0.45), y2 - L * Math.sin(ang - 0.45));
-        ctx.moveTo(x2, y2); ctx.lineTo(x2 - L * Math.cos(ang + 0.45), y2 - L * Math.sin(ang + 0.45)); ctx.stroke();
-      }
-      if (d.text) { ctx.fillStyle = color; const tw = ctx.measureText(d.text).width; ctx.fillText(d.text, Math.max(4, Math.min(x1 + 6, W - tw - 4)), y1 - 6); }
-    } else if (d.kind === 'label') {
-      const x = timeX(d.time), py = y(d.price); if (x == null || py == null) continue;
-      ctx.fillStyle = color; ctx.font = '600 11px -apple-system,BlinkMacSystemFont,sans-serif';
-      ctx.fillText(d.text || '•', x - ctx.measureText(d.text || '•').width / 2, py - 4);
-      ctx.font = '11px -apple-system,BlinkMacSystemFont,sans-serif';
-    }
+  if (!data) return;
+  const W = size.width, H = size.height;
+  if (deskData) {
+    for (const p of symItems(deskData.plans, x => x.status === 'active' || x.status === 'triggered')) drawShape(ctx, { kind: 'zone', price: p.entryFrom, price2: p.entryTo, color: COL.zone }, W, H, false);
+    if (!drawHidden) for (const d of symItems(deskData.drawings)) drawShape(ctx, d, W, H, draw.eraseHover === d.id);
+  }
+  // Preview gambar yang sedang dibuat, hasil ukur, dan titik pertama.
+  const prev = previewShape();
+  if (prev) drawShape(ctx, prev, W, H, true);
+  if (draw.measure) drawShape(ctx, draw.measure, W, H, false);
+  if (draw.pending) {
+    const px = timeX(draw.pending.time), py = candles.priceToCoordinate(draw.pending.price);
+    if (px != null && py != null) { ctx.fillStyle = draw.color; ctx.beginPath(); ctx.arc(px, py, 4, 0, 7); ctx.fill(); }
   }
 }
 chart.timeScale().subscribeVisibleLogicalRangeChange(drawOverlay);
@@ -223,6 +300,149 @@ new ResizeObserver(drawOverlay).observe($('chartWrap'));
 // Skala harga bisa berubah tanpa event range (auto-scale); cek ringan tiap 250 ms.
 let lastScaleKey = '';
 setInterval(() => { if (!data) return; const k = candles.priceToCoordinate(data.candles[data.candles.length - 1].close) + '|' + chart.paneSize().height; if (k !== lastScaleKey) { lastScaleKey = k; drawOverlay(); } }, 250);
+
+// ===== Rail tools gambar =====
+const PALETTE = ['#58a6ff', '#f0a63b', '#2ebd85', '#f6465d', '#bc8cff', '#22d3ee', '#f0b90b', '#e8ebf0'];
+const TWO_POINT = new Set(['trend', 'arrow', 'rect', 'fib', 'measure']);
+const HINTS = {
+  trend: 'Trendline: klik titik awal, lalu titik akhir', arrow: 'Panah: klik titik awal, lalu ujung panah',
+  hline: 'Garis horizontal: klik di level harga', vline: 'Garis vertikal: klik di waktu',
+  rect: 'Rectangle: klik satu sudut, lalu sudut seberangnya', fib: 'Fibonacci: klik swing awal (level 1), lalu swing akhir (level 0)',
+  text: 'Teks: klik posisi, ketik, lalu Enter', measure: 'Ukur: klik titik awal, lalu titik akhir',
+  erase: 'Penghapus: klik gambar yang mau dihapus',
+};
+const draw = { tool: 'cursor', pending: null, hover: null, measure: null, eraseHover: null, color: store.get('desk-draw-color', PALETTE[0]) };
+if (!PALETTE.includes(draw.color)) draw.color = PALETTE[0];
+
+function setTool(t) {
+  draw.tool = t; draw.pending = null; draw.hover = null; draw.eraseHover = null;
+  if (t !== 'measure') draw.measure = null;
+  document.querySelectorAll('#rail [data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === t));
+  const ov = $('overlay');
+  ov.classList.toggle('drawing', t !== 'cursor' && t !== 'erase');
+  ov.classList.toggle('erasing', t === 'erase');
+  const h = $('hint'); h.textContent = HINTS[t] ? `${HINTS[t]} · Esc batal` : ''; h.classList.toggle('show', !!HINTS[t]);
+  hideTextInput();
+  drawOverlay();
+}
+function previewShape() {
+  const { tool, pending, hover, color } = draw;
+  if (!hover || hover.time == null) return null;
+  if (tool === 'hline') return { kind: 'hline', price: hover.price, color };
+  if (tool === 'vline') return { kind: 'vline', time: hover.time, color };
+  if (!pending || !TWO_POINT.has(tool) || hover.time === pending.time && tool !== 'measure') return null;
+  return { kind: tool === 'arrow' ? 'trend' : tool, arrow: tool === 'arrow', time: pending.time, price: pending.price, time2: hover.time, price2: hover.price, color };
+}
+function pointAt(e) {
+  const r = $('overlay').getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const price = candles.coordinateToPrice(y);
+  return { x, y, time: xTime(x), price: price == null ? null : roundPrice(price) };
+}
+
+// Hit-test untuk penghapus: gambar terdekat dalam 6 px.
+function hitTest(px, py) {
+  if (!deskData || drawHidden) return null;
+  const y = p => candles.priceToCoordinate(p);
+  const segDist = (x1, y1, x2, y2) => { const dx = x2 - x1, dy = y2 - y1, L = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / L)); return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy)); };
+  let best = null, bestD = 7;
+  for (const d of symItems(deskData.drawings)) {
+    let dist = Infinity;
+    const x1 = d.time != null ? timeX(d.time) : null, x2 = d.time2 != null ? timeX(d.time2) : null, y1 = d.price != null ? y(d.price) : null, y2 = d.price2 != null ? y(d.price2) : null;
+    if (d.kind === 'hline' && y1 != null) dist = Math.abs(py - y1);
+    else if (d.kind === 'vline' && x1 != null) dist = Math.abs(px - x1);
+    else if (d.kind === 'zone' && y1 != null && y2 != null) dist = py >= Math.min(y1, y2) && py <= Math.max(y1, y2) ? 0 : Math.min(Math.abs(py - y1), Math.abs(py - y2));
+    else if (d.kind === 'trend' && [x1, x2, y1, y2].every(v => v != null)) dist = segDist(x1, y1, x2, y2);
+    else if (d.kind === 'rect' && [x1, x2, y1, y2].every(v => v != null)) dist = px >= Math.min(x1, x2) && px <= Math.max(x1, x2) && py >= Math.min(y1, y2) && py <= Math.max(y1, y2) ? 0 : Infinity;
+    else if (d.kind === 'fib' && x1 != null && x2 != null) {
+      const L = Math.min(x1, x2), R = Math.max(Math.max(x1, x2), L + 120);
+      if (px >= L && px <= R) for (const lv of FIB_LEVELS) { const ly = y(d.price2 + (d.price - d.price2) * lv); if (ly != null) dist = Math.min(dist, Math.abs(py - ly)); }
+    } else if (d.kind === 'label' && x1 != null && y1 != null) dist = Math.abs(px - x1) < 40 && py <= y1 && py >= y1 - 18 ? 0 : Infinity;
+    if (dist < bestD) { bestD = dist; best = d.id; }
+  }
+  return best;
+}
+
+async function saveDrawing(item) {
+  try {
+    await post('/api/desk/tool', { name: 'draw', args: { symbol: cur().symbol, items: [item] } });
+    pollDesk();
+  } catch (e) { toast('Gagal menyimpan gambar: ' + e.message, 'neg'); }
+}
+function hideTextInput() { const i = $('textInput'); i.style.display = 'none'; i.value = ''; delete i.dataset.time; }
+
+const ov = $('overlay');
+ov.addEventListener('mousemove', e => {
+  if (draw.tool === 'cursor') return;
+  const p = pointAt(e);
+  if (draw.tool === 'erase') { const id = hitTest(p.x, p.y); if (id !== draw.eraseHover) { draw.eraseHover = id; drawOverlay(); } return; }
+  draw.hover = p; drawOverlay();
+});
+ov.addEventListener('mouseleave', () => { draw.hover = null; draw.eraseHover = null; drawOverlay(); });
+ov.addEventListener('contextmenu', e => { e.preventDefault(); setTool('cursor'); });
+ov.addEventListener('click', async e => {
+  const p = pointAt(e), t = draw.tool;
+  if (t === 'erase') {
+    const id = hitTest(p.x, p.y); if (!id) return;
+    try { await post('/api/desk/tool', { name: 'clear_drawings', args: { symbol: cur().symbol, ids: [id] } }); draw.eraseHover = null; pollDesk(); } catch (err) { toast(err.message, 'neg'); }
+    return;
+  }
+  if (p.time == null || p.price == null || !(p.price > 0)) return;
+  if (t === 'hline') { setTool('cursor'); return saveDrawing({ kind: 'hline', price: p.price, color: draw.color }); }
+  if (t === 'vline') { setTool('cursor'); return saveDrawing({ kind: 'vline', time: p.time, color: draw.color }); }
+  if (t === 'text') {
+    const i = $('textInput');
+    i.style.display = 'block'; i.style.left = Math.min(p.x, ov.clientWidth - 230) + 'px'; i.style.top = Math.max(0, p.y - 15) + 'px';
+    i.dataset.time = p.time; i.dataset.price = p.price; i.focus();
+    return;
+  }
+  if (!TWO_POINT.has(t)) return;
+  if (!draw.pending || t === 'measure' && draw.measure) { draw.measure = null; draw.pending = { time: p.time, price: p.price }; drawOverlay(); return; }
+  const a = draw.pending;
+  if (t === 'measure') { draw.measure = { kind: 'measure', time: a.time, price: a.price, time2: p.time, price2: p.price }; draw.pending = null; drawOverlay(); return; }
+  if (p.time === a.time) { toast('Titik kedua harus di bar lain', 'w'); return; }
+  if ((t === 'rect' || t === 'fib') && p.price === a.price) { toast('Titik kedua harus di harga lain', 'w'); return; }
+  setTool('cursor');
+  saveDrawing({ kind: t === 'arrow' ? 'trend' : t, arrow: t === 'arrow', time: a.time, price: a.price, time2: p.time, price2: p.price, color: draw.color });
+});
+$('textInput').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { e.preventDefault(); setTool('cursor'); return; }
+  if (e.key !== 'Enter') return;
+  const i = e.target, s = i.value.trim();
+  if (s) saveDrawing({ kind: 'label', time: +i.dataset.time, price: +i.dataset.price, text: s, color: draw.color });
+  setTool('cursor');
+});
+document.querySelectorAll('#rail [data-tool]').forEach(b => { b.onclick = () => setTool(draw.tool === b.dataset.tool ? 'cursor' : b.dataset.tool); });
+
+// Warna gambar
+function renderColor() { $('colorBtn').querySelector('i').style.background = draw.color; }
+PALETTE.forEach(c => {
+  const b = el('button'); b.style.background = c; b.title = c; b.setAttribute('aria-label', 'Warna ' + c);
+  b.onclick = () => { draw.color = c; store.set('desk-draw-color', c); renderColor(); $('colorPop').classList.remove('show'); drawOverlay(); };
+  $('colorPop').append(b);
+});
+$('colorBtn').onclick = e => {
+  const pop = $('colorPop'), r = e.currentTarget.getBoundingClientRect();
+  pop.style.left = (r.right + 8) + 'px'; pop.style.top = r.top + 'px';
+  pop.classList.toggle('show');
+};
+document.addEventListener('click', e => { if (!e.target.closest('#colorPop, #colorBtn')) $('colorPop').classList.remove('show'); });
+renderColor();
+
+$('hideDraw').onclick = () => {
+  drawHidden = !drawHidden; store.set('desk-hide-draw', drawHidden ? '1' : '0');
+  $('hideDraw').classList.toggle('on', drawHidden); $('hideDraw').title = drawHidden ? 'Tampilkan gambar' : 'Sembunyikan gambar';
+  renderLines();
+};
+$('hideDraw').classList.toggle('on', drawHidden);
+
+// Pintasan keyboard (tidak aktif saat mengetik)
+const KEYS = { v: 'cursor', t: 'trend', a: 'arrow', h: 'hline', l: 'vline', r: 'rect', f: 'fib', x: 'text', m: 'measure', e: 'erase' };
+document.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'Escape') { setTool('cursor'); draw.measure = null; drawOverlay(); return; }
+  const t = KEYS[e.key.toLowerCase()];
+  if (t) { e.preventDefault(); setTool(t); }
+});
 
 // ===== Tab chart & toolbar =====
 function renderTabs() {
@@ -260,7 +480,7 @@ $('tabSearch').onkeydown = e => {
 };
 $('toggleEma').onclick = () => { emaOn = !emaOn; store.set('desk-ema', emaOn ? '1' : '0'); emas.forEach(s => s.applyOptions({ visible: emaOn })); renderTabs(); };
 $('clearDraw').onclick = async () => {
-  if (!confirm(`Hapus semua gambar agent di ${cur().symbol}? Plan dan alert tidak ikut terhapus.`)) return;
+  if (!confirm(`Hapus semua gambar (agent dan manual) di ${cur().symbol}? Plan dan alert tidak ikut terhapus.`)) return;
   try { const r = await post('/api/desk/tool', { name: 'clear_drawings', args: { symbol: cur().symbol } }); toast(r.text, 'pos'); pollDesk(); } catch (e) { toast(e.message, 'neg'); }
 };
 
