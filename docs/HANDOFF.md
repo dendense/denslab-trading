@@ -51,7 +51,10 @@ tidak bisa mengakses Bybit — unduhan data dijalankan lewat tab terminal user.
 | `lib/research.js`, `lib/portfolio.js`, `lib/pfstep.js`, `lib/regime.js` | Strategi riset, backtest portofolio, langkah bot paper, filter regime |
 | `lib/xsection.js`, `bot/xs-research.js` | Riset faktor cross-sectional (ide dari HKUDS/Vibe-Trading) |
 | `.claude/skills/bybit-autotrader/SKILL.md` | Skill operasional + seluruh catatan riset dengan angka |
-| `data/` | Cache data, state & log bot (tidak masuk git) |
+| `public/desk.html`, `public/desk.js` | Halaman Desk (chart + gambar agent, chat, dock, pemilih akun) |
+| `lib/desk.js`, `lib/desk-tools.js`, `lib/agent.js`, `bot/desk-mcp.js` | Store Desk, tools agent, runner `claude -p`, MCP stdio |
+| `lib/mt5.js`, `lib/mt5-accounts.js`, `lib/autotrade.js` | Client MCP MT5 (whitelist), daftar/ganti akun, auto trading demo. Panduan: [DESK.md](DESK.md) |
+| `data/` | Cache data, state & log bot, `desk.json` (tidak masuk git) |
 
 ## Hasil riset singkat (angka lengkap di SKILL.md)
 

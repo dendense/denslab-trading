@@ -1,0 +1,169 @@
+# Desk: meja analisa + agent Claude + MetaTrader 5
+
+Halaman `/desk` di server lokal Denslab (`http://localhost:4817/desk`). Desk menggabungkan:
+
+- chart (Bybit atau data broker MT5),
+- agent Claude yang membaca data chart sebagai angka,
+- plan dan gambar di chart,
+- alert harga,
+- journal,
+- proposal order dengan konfirmasi,
+- pemilih akun MT5,
+- auto trading khusus akun demo.
+
+> Alat bantu analisa, bukan nasihat keuangan. Order ke akun real hanya terjadi setelah kamu klik Konfirmasi.
+> Auto trading tidak pernah berjalan di akun real.
+
+Keputusan yang mengikat ada di [DECISIONS.md](DECISIONS.md): D-12 sampai D-16.
+
+## Isi halaman
+
+```
+┌ Tab chart (simbol / TF)  ·  + tab baru            [DEMO] [Pilih akun MT5 ▾] ◐ ┐
+├ Toolbar: simbol, sumber (Bybit/MT5), TF, harga, Hapus gambar, EMA  ┬ Chat agent ┤
+│ Chart: candle, EMA 20/50/200, volume, plan, zona, panah, alert     │ (thread,   │
+│                                                                    │  model,    │
+├ Dock: Trade · Plans · Alerts · Auto · Journal · Runs               │  tools)    │
+└ Status: Bybit · MT5 · Agent · Auto · Balance/Equity/Margin · DEMO/REAL ─────────┘
+```
+
+| Bagian | Isi |
+|---|---|
+| Tab chart | Simbol Bybit (`BTCUSDT`) atau MT5 (`XAUUSDm`). Sumber ditebak dari nama: akhiran USDT/USDC/PERP = Bybit, selainnya = MT5 |
+| Chart | Waktu WIB. Plan: zona entry (oranye), SL (merah), TP (cyan), invalidasi. Gambar agent: garis, zona, panah, label. Alert: garis putus-putus kuning |
+| Chat | Thread tersimpan; model Opus/Sonnet/Haiku; "Memakai N tool" bisa dibuka untuk melihat tool yang dipanggil |
+| Trade | Proposal order dari agent (Konfirmasi/Tolak) + posisi dan order terbuka di akun MT5 |
+| Plans | Semua plan, status, dan toggle "Auto demo" per plan MT5 |
+| Alerts | Alert harga (Bybit dan MT5), pasang manual atau oleh agent |
+| Auto | Nyala/mati auto trading demo, pengaturan risiko, log eksekusi |
+| Journal | Catatan kamu, agent, dan auto trader |
+| Runs | Riwayat run agent: tools, turn, durasi, token, estimasi biaya |
+
+## Setup sekali
+
+1. **Login CLI Claude.** Agent berjalan lewat `claude -p` memakai langganan Claude-mu, tanpa API key. Jalankan
+   `claude` di terminal, lalu `/login`.
+2. **Buka MetaTrader 5** (build 6275+). Biarkan **Algo Trading** mati sampai kamu memang mau mengirim order.
+3. **Nyalakan MCP MT5:** Tools → Options → **MCP** → centang *Enable internal server*, Address
+   `http://127.0.0.1:22346/mcp`, lalu OK. Klik **Copy**, ambil token setelah `Bearer `, lalu tulis ke `.env`:
+   ```
+   MT5_MCP_TOKEN=<token>
+   ```
+   Kalau token dibuat ulang, restart server MCP: matikan lalu nyalakan lagi *Enable internal server*, atau restart MT5.
+4. **Izin trading MCP** ada di Tools → Options → **AI Assistant** (Trading / Web / Shell). Shell biarkan mati.
+5. `npm start`, lalu buka `http://localhost:4817/desk`.
+
+Status bar bawah menunjukkan apakah Bybit, MT5, dan agent sudah siap.
+
+## Agent
+
+Agent menerima **data, bukan gambar**. Overview 4 timeframe sekitar 1,4 ribu karakter (kira-kira 500 token), jauh
+lebih murah daripada screenshot dan memberi angka pasti (D-14).
+
+Batas agent (D-13):
+- Hanya tools MCP `denslab` dan WebSearch/WebFetch (untuk berita).
+- Tanpa Bash, Edit, atau Read: agent tidak bisa menyentuh file, shell, atau `.env`.
+- Berjalan dengan `--setting-sources ""` dan system prompt sendiri, di folder kosong `data/agent`.
+- Tidak memegang MCP MT5 langsung; semua lewat server Denslab.
+
+| Tool | Fungsi |
+|---|---|
+| `get_market_overview` | D1/H4/H1/M15: tren EMA, RSI, struktur HH/LH/HL/LL, S/R |
+| `get_chart` | OHLCV ringkas (CSV, WIB) + EMA/RSI/MACD/BB/ATR + swing; 10–300 bar |
+| `get_ticker` | Harga, high/low, perubahan; bid/ask/spread untuk MT5 |
+| `search_symbols` | Cari simbol di Bybit atau MT5 |
+| `get_desk` | Plan aktif, alert, gambar, proposal, journal |
+| `create_plan` / `update_plan` | Simpan plan (zona, SL, TP1/TP2, invalidasi, trigger, `auto`) dan ubah status |
+| `draw` / `clear_drawings` | Gambar `hline`, `zone`, `trend` (panah), `label`; waktu `YYYY-MM-DD HH:mm` WIB |
+| `create_alert` / `cancel_alert` | Alert harga di atas/di bawah level |
+| `add_journal` | Catatan |
+| `propose_order` | Proposal order MT5 (SL wajib). **Tidak terkirim** sebelum kamu klik Konfirmasi |
+| `get_account` / `get_positions` | Akun dan posisi MT5 (read-only; login tidak diteruskan ke agent) |
+
+Kode: `lib/desk-tools.js` (skema + handler), `bot/desk-mcp.js` (MCP stdio), `lib/agent.js` (runner).
+
+## MetaTrader 5
+
+MCP bawaan MT5 menyediakan 104 tool, termasuk tool file, `send_web_request`, kontrol chart/EA/service, dan trade.
+`lib/mt5.js` hanya mengizinkan **22 tool read-only**:
+- candle dan tick,
+- quote Market Watch,
+- akun, posisi, dan riwayat,
+- berita dan kalender ekonomi,
+- `trade_check_*` dan kalkulator margin/profit.
+
+Tool kirim order (`trade_send_market_order`, `trade_send_pending_order`) hanya dipanggil oleh dua jalur:
+1. proposal yang sudah kamu konfirmasi, dan
+2. auto trader setelah memastikan akun demo.
+
+Kedua jalur selalu menjalankan `trade_check_*` lebih dulu. Prinsipnya **fail-closed**: order hanya dikirim bila cek
+menjawab `"ok": true`.
+
+Waktu candle MT5 memakai zona waktu server trade. Selisihnya ke UTC dibaca dari `get_time_information`.
+
+### Pilih akun (D-16)
+
+MCP MT5 tidak punya fungsi daftar atau ganti akun, dan satu terminal hanya terhubung ke satu akun. Karena itu:
+- **Daftar akun** diambil dari riwayat login di `logs/*.log` MT5 (`'<login>': authorized on <server>`) dan akun
+  terakhir di `config/common.ini`. Isinya hanya nomor + server, tanpa password. Jenis (Demo/Real/Lainnya) ditebak
+  dari nama server; chip DEMO/REAL di sebelah pemilih berasal dari MT5 dan itulah yang pasti.
+- **Ganti akun** menutup MT5 dengan sopan (`wine taskkill` tanpa `/F`), lalu membukanya lagi dengan `/config`
+  berisi `[Common] Login/Server`. MT5 memakai password yang tersimpan di terminal. Kalau tidak tersimpan, isi di
+  jendela login MT5. EA di chart ikut restart.
+
+### Auto trading demo (D-15)
+
+| Aturan | Detail |
+|---|---|
+| Akun | Hanya bila MT5 melaporkan `type: demo`. Dicek tiap 10 detik **dan** tepat sebelum kirim. Kalau akun berubah di tengah jalan, order batal |
+| Plan yang ikut | Status `active`, sumber MT5, kolom "Auto demo" = Ikut (bawaan untuk plan baru; agent bisa set `auto: false`) |
+| Entry | Market order saat harga masuk zona (sell: bid, buy: ask). SL = SL plan, TP = TP1 |
+| Lot | `equity × risiko% ÷ rugi per lot sampai SL` (kalkulator MT5), dibulatkan ke bawah sesuai `volume_step`. Di bawah `volume_min` = dilewati dan dicatat, dicoba lagi setelah 5 menit |
+| Batal otomatis | Invalidasi, SL, atau TP1 tersentuh sebelum entry (tidak mengejar harga) |
+| Pengaman | Maks posisi terbuka (bawaan 2), satu posisi per simbol, batas rugi harian dari equity awal hari WIB (bawaan 3%) |
+| Catatan | Tiap kejadian masuk log tab Auto; order juga masuk Journal |
+
+Dengan saldo kecil (mis. $20) dan risiko 1%, lot minimum 0,01 sering tidak muat. Plan lalu dilewati dengan alasan
+tercatat. Untuk uji yang bermakna, pakai saldo demo yang realistis.
+
+Kode: `lib/autotrade.js` (fungsi murni `decide()` dan `sizeLots()`, plus `tick()`), `lib/mt5-accounts.js`.
+
+## Pengaman ringkas
+
+- Endpoint aksi (konfirmasi order, ganti akun, auto trading, toggle plan) hanya menerima request dari panel:
+  harus ada header `Origin` yang sama dengan host.
+- Token proposal hanya dikirim ke UI (header `X-Desk-UI`); tidak pernah masuk hasil tool agent.
+- `MT5_MCP_TOKEN` dibaca hanya kunci itu dari `.env`; isi `.env` lain tidak dimuat ke proses agent.
+- Server hanya listen di `127.0.0.1`.
+
+## API
+
+| Endpoint | Fungsi |
+|---|---|
+| `GET /desk` | Halaman Desk |
+| `GET /api/analysis?source=mt5&symbol=XAUUSDm&interval=60` | Candle + analisis dari MT5 (tanpa `source` = Bybit) |
+| `GET /api/desk/state` | Plan, gambar, alert, proposal, journal, runs, thread (`?rev=` untuk polling hemat) |
+| `POST /api/desk/tool` | Jalankan tool meja (dipakai MCP agent; dari panel hanya aksi ringan) |
+| `POST /api/desk/proposal` | Konfirmasi/tolak proposal (`id`, `token`, `decision`) |
+| `POST /api/desk/plan/auto` | Ikut/tidak ikut auto trading (`id`, `auto`) |
+| `POST /api/agent/chat` | Kirim pesan ke agent; respons SSE (`thread`, `init`, `text`, `tool`, `tool_result`, `done`) |
+| `GET /api/agent/thread?id=` · `POST /api/agent/stop` · `POST /api/agent/thread/delete` | Thread chat |
+| `GET /api/mt5/status` | Status koneksi MCP MT5 |
+| `GET /api/mt5/tools` | Daftar tool MCP MT5 (untuk inspeksi) |
+| `GET /api/mt5/account` | Akun + posisi + order |
+| `GET /api/mt5/accounts` | Daftar akun dari riwayat login + akun aktif |
+| `POST /api/mt5/switch` | Ganti akun (`login`, `server`) |
+| `GET /api/auto` · `POST /api/auto` | Status/log auto trading; ubah `enabled`, `riskPct`, `maxPositions`, `maxDailyLossPct` |
+
+## Troubleshooting
+
+| Gejala | Penyebab / solusi |
+|---|---|
+| `/desk` 404 | Server lama masih berjalan sejak sebelum Desk ada. Restart `npm start` |
+| `MT5: MT5 tidak berjalan` | Buka MetaTrader 5 |
+| `MT5 MCP butuh token` / `menolak token (401)` | Isi atau perbarui `MT5_MCP_TOKEN` di `.env`; restart server MCP MT5 setelah token dibuat ulang |
+| `simbol X tidak ada di Market Watch MT5` | Akun ini memakai nama lain (Exness demo: akhiran `m`, mis. `XAUUSDm`) |
+| `trading is not permitted` | Algo Trading MT5 mati, atau Trading di Options → AI Assistant tidak diizinkan |
+| `CLI claude belum login` | Jalankan `claude` di terminal, lalu `/login` |
+| Ganti akun tidak terhubung | Password akun tidak tersimpan di MT5; isi di jendela login MT5 |
+| Auto: "risiko terlalu kecil untuk lot minimum" | Naikkan saldo demo atau risiko %, atau perlebar jarak plan |
