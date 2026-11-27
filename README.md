@@ -1,43 +1,105 @@
-# Denslab Trading
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-header-dark.svg">
+    <img src="docs/assets/readme-header-light.svg" alt="Denslab Trading" width="600">
+  </picture>
+</p>
 
-Dashboard analisa teknikal yang berjalan **lokal** di komputermu. Data pasar diambil dari API publik Bybit, indikator dan setup **BBMA OA** dihitung otomatis, dan ada **paper trading** (simulasi, tanpa uang asli) untuk menguji rencana level. Dashboard tidak terhubung ke akun trading mana pun. Terpisah dari dashboard, ada **auto-trader** opsional (`bot/`) yang bisa mengeksekusi futures di Bybit secara otomatis dengan API key milikmu sendiri.
+<h3 align="center">Jangan suruh AI menebak dari screenshot. Beri dia angka chart, dan tombol eksekusi tetap di tanganmu.</h3>
 
-> **Disclaimer:** alat bantu baca chart berdasarkan perhitungan indikator. Bukan nasihat keuangan, bukan sinyal beli/jual, dan tidak menjamin hasil. Keputusan dan risiko sepenuhnya milikmu.
+<p align="center">
+  <img alt="version v0.1.0" src="https://img.shields.io/badge/version-v0.1.0-3b82f6">
+  <img alt="Node.js 18+" src="https://img.shields.io/badge/node-%E2%89%A518-2ebd85?logo=nodedotjs&logoColor=white">
+  <img alt="0 dependencies" src="https://img.shields.io/badge/dependencies-0-2ebd85">
+  <img alt="64 tests passing" src="https://img.shields.io/badge/tests-64%20lulus-2ebd85">
+  <img alt="Claude Code agent" src="https://img.shields.io/badge/agent-Claude%20Code-D97757?logo=anthropic&logoColor=white">
+  <img alt="MetaTrader 5 MCP" src="https://img.shields.io/badge/MetaTrader%205-MCP-0b5394">
+  <img alt="data Bybit and MT5" src="https://img.shields.io/badge/data-Bybit%20%C2%B7%20MT5-f0b90b">
+  <img alt="runs on 127.0.0.1" src="https://img.shields.io/badge/server-127.0.0.1%20only-566361">
+</p>
 
-## Fitur
+Membaca chart lewat screenshot membakar token, dan AI tetap menebak angka dari piksel. Mengirim order langsung dari chat tanpa rem lebih berbahaya lagi.
 
-- **Chart candlestick live** (Bybit, kategori `linear`) dengan EMA 20/50/200, VWAP harian, dan garis support/resistance terdekat. Waktu chart dalam WIB. Legenda indikator bisa diklik untuk menyembunyikan garis. Refresh otomatis tiap 10 detik.
-- **Statistik pasar 24 jam**: tertinggi/terendah, volume, mark price, funding rate dengan hitung mundur, dan open interest.
-- **Panel Auto-trader**: status bot paper portofolio (berjalan/berhenti, equity, tier, filter regime BTC, posisi, trade terakhir). Entry dan stop bot digambar di chart koin yang sedang dibuka.
-- **Bias teknikal**: skor -6 sampai +6 dari EMA, MACD, RSI, dan VWAP, lengkap dengan alasan tiap poin dan peringatan (RSI ekstrem, harga di luar Bollinger, volume sepi, squeeze).
-- **BBMA OA**: overlay Bollinger Bands (20, 2) + MA5/MA10 High-Low + EMA50, deteksi **Extreme**, **MHV**, dan **zona re-entry**, serta pengecekan searah dengan timeframe yang lebih besar.
-- **Rencana level (referensi)**: zona entry, SL, TP1/TP2 dihitung dengan rumus transparan, plus kalkulator ukuran posisi dari modal dan risiko yang kamu isi.
-- **Paper trading**: pasang limit entry virtual, server memantau harga 1 menit, lalu mencatat hasil SL/TP ke log (dengan fee, leverage, dan estimasi likuidasi).
-- **Sesi pasar** dengan jam WIB tetap: Tokyo 07:00–13:59, London 14:00–20:29, New York 20:30–02:59. Status sesi tampil di header, dan **pembatas sesi** (area berwarna + garis awal sesi) digambar di chart pada timeframe 1H ke bawah. Sumbu waktu chart memakai UTC (WIB = UTC+7).
-- Tema gelap/terang dan pintasan keyboard. Catatan riset UI/UX: [docs/ui-ux-research.md](docs/ui-ux-research.md).
+**Denslab Trading** adalah meja trading yang berjalan **lokal** di komputermu. Dashboard analisa (Bybit, BBMA OA, paper trading) berdampingan dengan **Desk**: chart MetaTrader 5 atau Bybit dan agent Claude yang membaca *data* chart lewat tools. Agent mencari berita, menggambar plan di chart, memasang alert, dan menyiapkan proposal order. Order ke akun real hanya terkirim setelah kamu klik **Konfirmasi**. Auto trading hanya jalan di akun **demo**. Tidak ada dependensi npm: cukup `npm start`.
 
-Simbol bawaan: BTCUSDT, ETHUSDT, SOLUSDT, HYPEUSDT, XAUUSDT (emas), dan QQQUSDT (proxy Nasdaq). Simbol linear Bybit lain bisa dicari lewat kolom pencarian.
+<p align="center">
+  <img src="docs/assets/showcase-desk.svg" alt="Halaman Desk: chart XAUUSD H1 dengan zona sell, SL, TP1, garis invalidasi, alert dan panah skenario yang digambar agent; dock Plans dengan toggle auto demo; panel chat agent di kanan" width="100%">
+</p>
+<p align="center">
+  <sub><b>Desk</b>: agent membaca D1/H4/H1 sebagai angka, menulis skenario, lalu menyimpan <b>Plan #12</b> dan menggambarnya di chart. Data dalam gambar fiktif.
+  <a href="docs/DESK.md">Panduan Desk</a> · <a href="public/desk.js">Source</a></sub>
+</p>
 
-**Dokumen kerja:** [docs/HANDOFF.md](docs/HANDOFF.md) (status & cara melanjutkan) · [docs/DECISIONS.md](docs/DECISIONS.md) (keputusan yang mengikat) · [docs/ui-ux-research.md](docs/ui-ux-research.md) (riset UI/UX).
+<p align="center">
+  <a href="#mulai-cepat"><b>Mulai cepat</b></a> ·
+  <a href="#desk--agent-claude">Desk + agent</a> ·
+  <a href="docs/DESK.md#metatrader-5">MetaTrader 5</a> ·
+  <a href="docs/DESK.md#auto-trading-demo-d-15">Auto trading demo</a> ·
+  <a href="#auto-trader-futures-bybit">Auto-trader Bybit</a> ·
+  <a href="#api-lokal">API</a>
+</p>
+
+## Isi
+
+- **Dashboard analisa** (`/`): candlestick live Bybit dengan EMA 20/50/200, VWAP, support/resistance, statistik 24 jam + funding, bias teknikal -6..+6 dengan alasan per poin, overlay **BBMA OA** (Extreme, MHV, re-entry, cek multi-timeframe), rencana level, dan pembatas sesi Tokyo/London/New York (WIB).
+- **Desk + agent Claude** (`/desk`): tab chart, chat agent lewat `claude -p` (langganan Claude, tanpa API key), dan 15 tools yang memberi agent **angka** (OHLCV ringkas, indikator, struktur HH/LH/HL/LL), bukan gambar. Plan, zona, panah, dan label digambar langsung di chart.
+- **MetaTrader 5 lewat MCP bawaan**: chart broker (mis. `XAUUSDm`, `USTECm`), saldo/equity/margin, posisi, dan pemilih akun dari riwayat login terminal. Hanya 22 tool MT5 read-only yang diizinkan.
+- **Order dengan rem**: proposal order wajib SL, kedaluwarsa 15 menit, dicek `trade_check_*` (fail-closed), dan baru terkirim setelah kamu klik Konfirmasi.
+- **Auto trading khusus demo**: plan yang ditandai "Ikut" dieksekusi saat harga masuk zona, dengan lot dari risiko %, maks posisi, dan batas rugi harian. Jeda otomatis di akun real.
+- **Paper trading**: limit entry virtual dipantau tiap menit, hasil SL/TP tercatat dengan fee, leverage, dan estimasi likuidasi.
+- **Auto-trader futures Bybit + riset**: compounding bertier dari $20, mode paper/demo/live, dan riset walk-forward yang jujur soal edge.
+
+Simbol bawaan dashboard: BTCUSDT, ETHUSDT, SOLUSDT, HYPEUSDT, XAUUSDT (emas), dan QQQUSDT (proxy Nasdaq). Simbol linear Bybit lain bisa dicari lewat kolom pencarian.
+
+> **Disclaimer:** alat bantu baca chart berdasarkan perhitungan indikator dan analisa agent. Bukan nasihat keuangan, bukan sinyal beli/jual, dan tidak menjamin hasil. Keputusan dan risiko sepenuhnya milikmu.
+
+---
 
 ## Mulai cepat
 
 Butuh **Node.js 18 atau lebih baru**. Tidak ada dependensi yang perlu di-install.
 
+### 1. Jalankan
+
 ```bash
 npm start
 ```
 
-Lalu buka <http://localhost:4817>.
+Dashboard ada di <http://localhost:4817>, dan Desk di <http://localhost:4817/desk>.
 
 > Script `start` memakai sintaks shell POSIX (macOS/Linux). Di Windows jalankan langsung:
 > `set BYBIT_BASE_URL=https://api.bybit.nl && node server.js`
 
-Tes mesin paper trading:
+### 2. Hubungkan agent (opsional)
+
+Agent memakai Claude Code CLI dengan langganan Claude-mu. Login sekali:
+
+```bash
+claude
+```
+
+Lalu ketik `/login` di dalamnya.
+
+### 3. Hubungkan MetaTrader 5 (opsional)
+
+1. Di MT5 (build 6275+), buka **Tools → Options → MCP**. Centang *Enable internal server* dengan Address `http://127.0.0.1:22346/mcp`, lalu klik **Copy**.
+2. Ambil token setelah `Bearer ` dan tulis ke `.env`:
+   ```
+   MT5_MCP_TOKEN=<token>
+   ```
+3. Status bar Desk akan menampilkan **MT5 terhubung** beserta saldo akun.
+
+Detail, izin trading, dan troubleshooting ada di [docs/DESK.md](docs/DESK.md).
+
+### Tes
 
 ```bash
 npm test
 ```
+
+Isinya 64 tes: paper trading, risiko/tier, Desk (validasi, tools, MCP stdio, argumen agent), dan auto trading demo.
+
+---
 
 ## Konfigurasi
 
@@ -61,7 +123,47 @@ curl https://api.bybit.nl/v5/market/time
 
 Jangan menonaktifkan verifikasi SSL untuk menyiasati error ini.
 
-## Cara kerja
+---
+
+## Desk + agent Claude
+
+Panduan lengkap (setup, tools agent, akun MT5, auto trading demo, API, troubleshooting): [docs/DESK.md](docs/DESK.md).
+
+```mermaid
+flowchart LR
+  U["Kamu di /desk"] -->|pesan + chart aktif| S["server.js"]
+  S -->|"claude -p (langganan)"| A["Agent Claude"]
+  A -->|"MCP stdio: 15 tools"| T["tools Denslab"]
+  T --> S
+  A -.->|WebSearch| N["Berita"]
+  S -->|REST publik| B[("Bybit")]
+  S -->|"MCP HTTP · 22 tool read-only"| M[("MetaTrader 5")]
+  S ==>|"order: hanya setelah Konfirmasi / auto di akun demo"| M
+```
+
+| | |
+|---|---|
+| **Data, bukan gambar** | Overview D1/H4/H1/M15 sekitar 1,4 ribu karakter (kira-kira 500 token): tren EMA, RSI, swing HH/LH/HL/LL, S/R. `get_chart` memberi OHLCV ringkas dalam WIB |
+| **Agent terkunci** | `claude -p` dengan system prompt sendiri. Hanya tools Denslab + WebSearch/WebFetch: tanpa shell, tanpa file, tanpa `.env` |
+| **Meja** | Plan (zona, SL, TP1/TP2, invalidasi), gambar (garis, zona, panah, label), alert harga, journal, dan riwayat run dengan token/biaya |
+| **MetaTrader 5** | MCP bawaan terminal (`127.0.0.1:22346`, Bearer `MT5_MCP_TOKEN`). Dari 104 tool MT5, server hanya mengizinkan 22 yang read-only; tool file, web, chart, service, dan trade tidak pernah dipanggil untuk agent |
+| **Order ke akun real** | Tidak pernah otomatis. Proposal wajib SL, kedaluwarsa 15 menit, dicek `trade_check_*` (fail-closed), dan dikirim setelah kamu klik Konfirmasi |
+
+Kode: `lib/desk-tools.js` (tools), `bot/desk-mcp.js` (MCP stdio), `lib/agent.js` (runner), `lib/mt5.js` (MT5).
+
+### Akun MT5 dan auto trading demo
+
+- **Pilih akun** di kanan atas Desk. Daftarnya diambil dari riwayat login terminal MT5 (nomor + server, tanpa
+  password), dikelompokkan Demo / Real / Lainnya. Mengganti akun menutup lalu membuka ulang MetaTrader 5 dengan akun
+  itu; MT5 memakai password yang tersimpan di terminal (bila tidak tersimpan, isi di jendela login MT5).
+- **Auto trading (tab Auto)** hanya berjalan saat akun aktif bertipe **DEMO** menurut MT5. Di akun real ia jeda
+  otomatis. Plan MT5 aktif yang ditandai "Ikut" dieksekusi market order saat harga masuk zona entry (SL dari plan,
+  TP = TP1, lot dari risiko % equity lewat kalkulator MT5). Plan dibatalkan bila invalidasi/SL/TP1 tersentuh lebih
+  dulu. Pengaman: maks posisi, satu posisi per simbol, batas rugi harian. Butuh Algo Trading menyala di MT5.
+
+---
+
+## Cara kerja dashboard
 
 ### Bias teknikal
 Skor dijumlah dari: tren EMA20/EMA50 (±2), posisi terhadap EMA200 (±1), MACD histogram (±1), RSI di atas 55 atau di bawah 45 (±1), dan posisi terhadap VWAP harian (±1).
@@ -88,7 +190,9 @@ Asumsi simulasi yang **konservatif**:
 - Order pending kedaluwarsa setelah 48 jam. Order yang sisi limit-nya salah dari harga sekarang ditolak.
 - Server harus tetap berjalan agar order dipantau.
 
-## Auto-trader futures (opsional)
+---
+
+## Auto-trader futures Bybit
 
 Bot otomatis untuk USDT perpetual Bybit: sinyal BBMA OA (15m, searah 1H), SL/TP dipasang di bursa sejak entry, compounding dari modal awal **$20**, dan risiko/leverage naik bertahap setelah profit **200%** (equity $60). Detail aturan dan tabel tier ada di [.claude/skills/bybit-autotrader/SKILL.md](.claude/skills/bybit-autotrader/SKILL.md); semua angka bisa diubah di `bot/config.json`.
 
@@ -115,6 +219,8 @@ Pengaman bawaan: maks 1 posisi, kill switch di equity $10, stop harian di rugi 8
 
 > Dengan modal $20, qty minimum Bybit membuat banyak sinyal ETH/BTC tidak bisa diambil tanpa melebihi risiko; bot melewatinya dan mencatat alasannya. Hasil backtest bukan jaminan, dan futures berleverage bisa menghabiskan modal.
 
+---
+
 ## Pintasan keyboard
 
 | Tombol | Aksi |
@@ -131,18 +237,14 @@ Pengaman bawaan: maks 1 posisi, kill switch di equity $10, stop harian di rugi 8
 ## Struktur proyek
 
 ```
-server.js            Server HTTP lokal, proxy data Bybit, API paper trading, pemantau order
+server.js            Server HTTP lokal: dashboard, Desk, proxy Bybit, API paper/desk/agent/MT5, pemantau
 lib/
   indicators.js      EMA, WMA, RSI, ATR, MACD, Bollinger, VWAP, swing
   analysis.js        Skor bias, level, peringatan
   bbma.js            Deteksi Extreme / MHV / re-entry dan cek multi-timeframe
   plan.js            Rencana level (entry, SL, TP)
   paper.js           Mesin paper trading (order, isi, SL/TP, fee, likuidasi)
-public/
-  index.html         UI (desain flat) + CSS
-  app.js             Logika UI
-  vendor/            TradingView Lightweight Charts (disalin lokal)
-  strategy.js        Aturan entry otomatis (auto-trader)
+  strategy.js        Aturan entry otomatis (auto-trader Bybit)
   risk.js            Tier compounding, ukuran posisi, pengaman
   sim.js             Simulasi posisi (backtest & paper bot)
   backtest.js        Mesin backtest
@@ -152,9 +254,21 @@ public/
   pfstep.js          Langkah bot portofolio per candle (paper)
   regime.js          Filter regime pasar (BTC > EMA) untuk engine portofolio
   xsection.js        Riset faktor cross-sectional (ide dari HKUDS/Vibe-Trading)
+  desk.js            Penyimpanan Desk: plan, gambar, alert, journal, proposal, thread, run
+  desk-tools.js      Tools agent (data chart sebagai teks) + handler
+  agent.js           Runner agent `claude -p` (stream-json → SSE)
+  mt5.js             Client MCP MT5: whitelist read-only, candle/quote/akun/posisi, kirim order
+  mt5-accounts.js    Daftar akun dari riwayat login MT5 + ganti akun (restart terminal)
+  autotrade.js       Auto trading khusus demo: eksekusi plan MT5
+public/
+  index.html, app.js Dashboard (desain flat)
+  desk.html, desk.js Desk: chart + gambar agent, chat, dock, pemilih akun
+  vendor/            TradingView Lightweight Charts (disalin lokal)
 bot/
   config.json        Parameter strategi, tier, pengaman
   autotrader.js      Bot (paper / demo / live) + status/halt/resume
+  desk-mcp.js        MCP stdio untuk agent Desk
+  mt5-tester.js      Runner Strategy Tester MT5 (EA NAS/XAU)
   backtest.js        CLI backtest data historis (BBMA)
   portfolio-backtest.js  CLI backtest portofolio
   research.js        CLI riset walk-forward
@@ -163,7 +277,10 @@ bot/
 test/
   paper.test.js      Tes mesin paper trading
   risk.test.js       Tes risiko, tier, simulasi, backtest
-data/                File data paper trading (tidak masuk git)
+  desk.test.js       Tes Desk: validasi, tools, MCP stdio, argumen agent
+  autotrade.test.js  Tes auto trading demo (akun real tidak pernah mengirim order)
+data/                Data lokal: paper, bot, desk, agent (tidak masuk git)
+docs/                HANDOFF, DECISIONS, DESK (panduan Desk), riset UI/UX
 ```
 
 ## API lokal
@@ -178,6 +295,7 @@ data/                File data paper trading (tidak masuk git)
 | `POST /api/paper/cancel` | Batalkan order pending |
 | `POST /api/paper/account` | Atur modal awal, leverage, risiko % |
 | `POST /api/paper/reset` | Hapus semua order dan log (`{"confirm": true}`) |
+| `GET /desk` · `/api/desk/*` · `/api/agent/*` · `/api/mt5/*` · `/api/auto` | Desk, agent, MetaTrader 5, auto trading demo. Daftar lengkap di [docs/DESK.md](docs/DESK.md#api) |
 
 Endpoint `POST` hanya menerima `Content-Type: application/json` dan menolak `Origin`/`Host` selain localhost, untuk mencegah situs lain memanggil server lokal ini.
 
@@ -186,8 +304,16 @@ Endpoint `POST` hanya menerima `Content-Type: application/json` dan menolak `Ori
 - Server dashboard hanya mendengarkan `127.0.0.1` dan tidak memakai API key apa pun (hanya data pasar publik). API key hanya dipakai oleh auto-trader mode demo/live, dibaca dari `.env`.
 - Jangan menaruh API key akun asli di proyek ini. Jika suatu saat menambah integrasi, simpan di `.env` (sudah diabaikan git).
 - `data/paper.json` berisi riwayat paper trading pribadimu dan tidak ikut masuk git.
+- Desk: endpoint aksi (konfirmasi order, ganti akun, auto trading) hanya menerima request dari panel. Token proposal tidak pernah masuk hasil tool agent, dan login akun MT5 tidak diteruskan ke agent.
+- `MT5_MCP_TOKEN` hanya dibaca dari `.env`, dan hanya kunci itu; isi `.env` lain tidak dimuat ke proses agent. Agent tidak punya akses shell, file, atau `.env`.
 
-## Lisensi dan atribusi
+---
+
+**Dokumen kerja:** [docs/HANDOFF.md](docs/HANDOFF.md) (status & cara melanjutkan) · [docs/DESK.md](docs/DESK.md) (Desk, MT5, auto demo) · [docs/DECISIONS.md](docs/DECISIONS.md) (keputusan yang mengikat) · [docs/ui-ux-research.md](docs/ui-ux-research.md) (riset UI/UX).
+
+Aset README dibuat dengan `node scripts/readme-assets.js`. Angka di gambar showcase fiktif.
 
 - Kode proyek ini: belum ditentukan (tambahkan file `LICENSE` sesuai kebutuhan).
 - Chart memakai [TradingView Lightweight Charts™](https://github.com/tradingview/lightweight-charts) v4.1.3, © TradingView, Inc., berlisensi [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0). Salinan ada di `public/vendor/`. Sesuai ketentuannya, pertahankan atribusi ini.
+
+<p align="center"><sub>© Denslab</sub></p>

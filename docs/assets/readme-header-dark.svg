@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="260" viewBox="0 0 1100 260" role="img" aria-label="Denslab Trading">
+<title>Denslab Trading</title>
+<defs>
+<radialGradient id="glow" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#3b82f6" stop-opacity=".55"/><stop offset="1" stop-color="#3b82f6" stop-opacity="0"/></radialGradient>
+<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f2430"/><stop offset="1" stop-color="#0d0f13"/></linearGradient>
+</defs>
+<ellipse cx="204" cy="206" rx="110" ry="34" fill="url(#glow)"/>
+<rect x="120" y="46" width="168" height="168" rx="44" fill="url(#tile)" stroke="#2a303c" stroke-width="2"/>
+<g transform="translate(150 76) scale(4.5)">
+<line x1="4" y1="7" x2="4" y2="17" stroke="#2ebd85" stroke-width="0.9" stroke-linecap="round"/><rect x="2.4" y="9" width="3.2" height="5" rx="0.8" fill="#2ebd85"/><line x1="10" y1="7" x2="10" y2="15.5" stroke="#f6465d" stroke-width="0.9" stroke-linecap="round"/><rect x="8.4" y="9" width="3.2" height="4" rx="0.8" fill="#f6465d"/><line x1="16" y1="4" x2="16" y2="14.5" stroke="#2ebd85" stroke-width="0.9" stroke-linecap="round"/><rect x="14.4" y="6" width="3.2" height="7" rx="0.8" fill="#2ebd85"/>
+<path d="M1 21 L7 17.5 L12 19 L18 13.5 L23 15" fill="none" stroke="#3b82f6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<text x="326" y="152" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-weight="700" font-size="96" letter-spacing="-3" fill="#e8ebf0">denslab<tspan fill="#58a6ff">/trading</tspan></text>
+<text x="330" y="196" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="20" letter-spacing="1" fill="#8a93a3">chart · agent · MetaTrader 5 · paper &amp; demo</text>
+</svg>

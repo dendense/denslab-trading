@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="id" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Denslab Desk</title>
+<style>
+  /* Token sama dengan dashboard: datar, kedalaman = lapisan warna solid. */
+  :root, :root[data-theme="dark"] {
+    --bg:#0d0f13; --s1:#14171d; --s2:#1b1f27; --s3:#262b36; --text:#e8ebf0; --muted:#8a93a3;
+    --up:#2ebd85; --down:#f6465d; --warn:#f0b90b; --accent:#3b82f6; --on-accent:#ffffff; --seg-on:#2f3644; --cyan:#22d3ee;
+  }
+  :root[data-theme="light"] {
+    --bg:#e9ecf1; --s1:#ffffff; --s2:#f1f3f7; --s3:#e2e6ed; --text:#181c23; --muted:#667085;
+    --up:#0e9f6e; --down:#e0314a; --warn:#b7791f; --accent:#2563eb; --on-accent:#ffffff; --seg-on:#ffffff; --cyan:#0891b2;
+  }
+  :root { --ctl:30px; --r:8px; --r-in:6px; }
+  * { box-sizing:border-box; }
+  html { color-scheme:dark; } :root[data-theme="light"] { color-scheme:light; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; -webkit-font-smoothing:antialiased; overflow:hidden; }
+  ::-webkit-scrollbar { width:8px; height:8px; } ::-webkit-scrollbar-thumb { background:var(--s3); border-radius:4px; } ::-webkit-scrollbar-track { background:transparent; }
+  .pos { color:var(--up); } .neg { color:var(--down); } .w { color:var(--warn); } .muted { color:var(--muted); }
+  .num { font-variant-numeric:tabular-nums; }
+  button, input, select, textarea { font:inherit; color:var(--text); border:0; outline:0; }
+  button { background:var(--s2); border-radius:var(--r); padding:5px 10px; cursor:pointer; transition:background .15s; white-space:nowrap; }
+  button:hover:not(:disabled) { background:var(--s3); }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  button.primary { background:var(--accent); color:var(--on-accent); font-weight:600; }
+  button.ok { background:var(--up); color:#fff; font-weight:600; } button.bad { background:var(--down); color:#fff; font-weight:600; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  input, select { background:var(--s2); border-radius:var(--r); padding:5px 8px; }
+  a { color:var(--accent); }
+  .chip { display:inline-block; padding:1px 7px; border-radius:var(--r-in); font-size:11px; font-weight:600; background:var(--s3); color:var(--muted); }
+  .chip.pos { background:color-mix(in srgb, var(--up) 18%, transparent); color:var(--up); }
+  .chip.neg { background:color-mix(in srgb, var(--down) 18%, transparent); color:var(--down); }
+  .chip.w { background:color-mix(in srgb, var(--warn) 18%, transparent); color:var(--warn); }
+  .seg { display:inline-flex; gap:2px; background:var(--s2); border-radius:var(--r); padding:3px; }
+  .seg button { background:transparent; padding:3px 9px; border-radius:var(--r-in); color:var(--muted); }
+  .seg button.on { background:var(--seg-on); color:var(--text); font-weight:600; }
+  .live { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--muted); margin-right:6px; vertical-align:0; }
+  .live.ok { background:var(--up); } .live.bad { background:var(--down); } .live.w { background:var(--warn); }
+
+  /* ===== Kerangka: tab chart di atas, chart + dock kiri, chat kanan, status bar bawah ===== */
+  #app { display:grid; height:100vh; grid-template-columns:minmax(0,1fr) 400px; grid-template-rows:auto auto minmax(0,1fr) auto auto; }
+  #tabsBar { grid-column:1 / 3; display:flex; align-items:center; gap:4px; padding:6px 10px 0; background:var(--bg); overflow-x:auto; }
+  .brand { display:flex; align-items:center; gap:8px; margin-right:8px; font-weight:700; white-space:nowrap; }
+  .logo { width:24px; height:24px; border-radius:7px; background:var(--accent); display:grid; place-items:center; }
+  .logo svg { width:15px; height:15px; stroke:#fff; fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+  .ctab { display:flex; align-items:center; gap:6px; padding:6px 8px 6px 12px; border-radius:8px 8px 0 0; background:transparent; color:var(--muted); }
+  .ctab.on { background:var(--s1); color:var(--text); font-weight:600; }
+  .ctab .x { opacity:.5; padding:0 4px; border-radius:4px; } .ctab .x:hover { opacity:1; background:var(--s3); }
+  #addTab { width:28px; padding:4px 0; background:transparent; color:var(--muted); }
+  #tabSearch { width:130px; display:none; } #tabSearch.show { display:inline-block; }
+  .tabs-right { margin-left:auto; display:flex; gap:6px; align-items:center; }
+  #toolbar { grid-column:1 / 2; display:flex; align-items:center; gap:8px; padding:6px 10px; background:var(--s1); flex-wrap:wrap; }
+  #symName { font-weight:700; font-size:14px; } #symPrice { font-weight:600; }
+  #chartWrap { grid-column:1 / 2; position:relative; background:var(--s1); min-height:200px; }
+  #chart { position:absolute; inset:0; }
+  #overlay { position:absolute; inset:0; pointer-events:none; z-index:3; }
+  #legend { position:absolute; left:10px; top:6px; z-index:4; font-size:12px; pointer-events:none; }
+  #chartMsg { position:absolute; inset:0; display:none; place-items:center; z-index:5; color:var(--muted); text-align:center; padding:20px; background:color-mix(in srgb, var(--s1) 85%, transparent); }
+  #chartMsg.show { display:grid; }
+  #dock { grid-column:1 / 2; background:var(--s1); border-top:1px solid var(--s2); display:flex; flex-direction:column; height:250px; min-height:36px; }
+  #dock.min { height:36px; }
+  #dockTabs { display:flex; align-items:center; gap:2px; padding:4px 8px; }
+  #dockTabs button { background:transparent; color:var(--muted); padding:5px 10px; }
+  #dockTabs button.on { color:var(--text); font-weight:600; box-shadow:inset 0 -2px 0 var(--accent); border-radius:0; }
+  #dockTabs .cnt { margin-left:4px; } #dockTabs .cnt[hidden] { display:none; }
+  #dockBody { flex:1; overflow:auto; padding:0 10px 10px; }
+  #dock.min #dockBody { display:none; }
+  table.log { width:100%; border-collapse:collapse; font-size:12px; }
+  table.log th { text-align:left; color:var(--muted); font-weight:500; padding:6px 8px; position:sticky; top:0; background:var(--s1); }
+  table.log td { padding:6px 8px; white-space:nowrap; border-top:1px solid var(--s2); vertical-align:top; }
+  table.log td.wrap { white-space:normal; min-width:220px; }
+  table.log button { padding:2px 8px; font-size:11px; }
+  .empty { color:var(--muted); padding:24px 0; text-align:center; }
+  .formrow { display:flex; gap:6px; align-items:center; padding:8px 0; flex-wrap:wrap; }
+  #status { grid-column:1 / 3; display:flex; gap:16px; align-items:center; padding:4px 12px; font-size:11px; color:var(--muted); background:var(--bg); }
+  #status .r { margin-left:auto; }
+
+  /* ===== Chat agent ===== */
+  #chat { grid-column:2 / 3; grid-row:2 / 5; display:flex; flex-direction:column; background:var(--s1); border-left:1px solid var(--s2); min-height:0; }
+  #chatHead { display:flex; gap:6px; align-items:center; padding:8px 10px; border-bottom:1px solid var(--s2); }
+  #threadSel { flex:1; min-width:0; font-weight:600; background:transparent; }
+  #msgs { flex:1; overflow-y:auto; padding:12px 14px; display:flex; flex-direction:column; gap:14px; }
+  .m-user { align-self:flex-end; max-width:85%; background:var(--s3); padding:8px 11px; border-radius:12px 12px 2px 12px; white-space:pre-wrap; }
+  .m-ctx { align-self:flex-end; font-size:11px; color:var(--muted); margin-top:-10px; }
+  .m-ai { font-size:13px; line-height:1.55; }
+  .m-ai p { margin:0 0 8px; } .m-ai ul, .m-ai ol { margin:0 0 8px; padding-left:18px; } .m-ai li { margin:2px 0; }
+  .m-ai h3, .m-ai h4 { margin:10px 0 4px; font-size:13px; }
+  .m-ai code { background:var(--s2); padding:0 4px; border-radius:4px; font-size:12px; }
+  .m-ai table { border-collapse:collapse; margin:4px 0 8px; font-size:12px; } .m-ai td, .m-ai th { border:1px solid var(--s3); padding:3px 6px; }
+  .m-err { color:var(--down); font-size:12px; }
+  .m-meta { font-size:11px; color:var(--muted); margin-top:4px; }
+  details.tools { font-size:12px; color:var(--muted); margin-bottom:6px; }
+  details.tools summary { cursor:pointer; list-style:none; } details.tools summary::before { content:'›'; display:inline-block; width:12px; transition:transform .15s; }
+  details.tools[open] summary::before { transform:rotate(90deg); }
+  details.tools ul { margin:4px 0 0 12px; padding:0; list-style:none; } details.tools li { font-family:ui-monospace,Menlo,monospace; font-size:11px; }
+  .caret::after { content:'▍'; animation:blink 1s steps(1) infinite; color:var(--muted); }
+  @keyframes blink { 50% { opacity:0; } }
+  #composer { padding:10px; border-top:1px solid var(--s2); }
+  #composer .box { background:var(--s2); border-radius:12px; padding:8px 10px; }
+  #input { width:100%; resize:none; background:transparent; min-height:38px; max-height:160px; }
+  #composer .row { display:flex; align-items:center; gap:6px; margin-top:4px; }
+  #modelSel { background:transparent; color:var(--muted); font-size:12px; padding:2px 4px; }
+  #ctxChip { font-size:11px; }
+  #sendBtn { margin-left:auto; width:32px; height:32px; padding:0; border-radius:50%; background:var(--accent); color:#fff; font-size:15px; }
+  #sendBtn.stop { background:var(--down); }
+
+  #toasts { position:fixed; right:420px; bottom:40px; display:flex; flex-direction:column; gap:8px; z-index:50; max-width:380px; }
+  .toast { background:var(--s3); padding:10px 14px; border-radius:8px; border-left:4px solid var(--muted); font-size:13px; }
+  .toast.pos { border-left-color:var(--up); } .toast.neg { border-left-color:var(--down); } .toast.w { border-left-color:var(--warn); }
+
+  @media (max-width: 900px) {
+    body { overflow:auto; }
+    #app { height:auto; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto 60vh auto auto auto; }
+    #tabsBar, #toolbar, #chartWrap, #dock, #status { grid-column:1; }
+    #chat { grid-column:1; grid-row:auto; height:80vh; border-left:0; }
+    #toasts { right:16px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="tabsBar">
+    <a class="brand" href="/" title="Kembali ke dashboard" style="color:inherit;text-decoration:none">
+      <span class="logo"><svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 4 4-7 5 5"/></svg></span>Desk
+    </a>
+    <div id="ctabs" style="display:flex;gap:2px"></div>
+    <input id="tabSearch" placeholder="BTCUSDT / XAUUSDc" maxlength="24" autocomplete="off" spellcheck="false" aria-label="Simbol tab baru">
+    <button id="addTab" title="Tab chart baru">+</button>
+    <div class="tabs-right">
+      <span id="acctType" class="chip" hidden></span>
+      <select id="acctSel" title="Akun MetaTrader 5 (dari riwayat login terminal). Ganti akun akan me-restart MT5." aria-label="Akun MT5" style="max-width:260px"></select>
+      <button id="themeBtn" title="Ganti tema">◐</button>
+    </div>
+  </div>
+
+  <div id="toolbar">
+    <span id="symName">-</span><span id="srcChip" class="chip">-</span>
+    <div class="seg" id="tfs"></div>
+    <span id="symPrice" class="num">-</span><span id="symChg" class="num"></span>
+    <span style="margin-left:auto"></span>
+    <button id="clearDraw" title="Hapus gambar agent di simbol ini">Hapus gambar</button>
+    <button id="toggleEma" title="Tampilkan/sembunyikan EMA 20/50/200">EMA</button>
+  </div>
+
+  <div id="chartWrap">
+    <div id="legend" class="num"></div>
+    <div id="chart"></div>
+    <canvas id="overlay" aria-hidden="true"></canvas>
+    <div id="chartMsg"></div>
+  </div>
+
+  <section id="dock">
+    <div id="dockTabs">
+      <button data-t="trade">Trade<span class="cnt chip" id="cntTrade" hidden></span></button>
+      <button data-t="plans">Plans<span class="cnt chip" id="cntPlans" hidden></span></button>
+      <button data-t="alerts">Alerts<span class="cnt chip" id="cntAlerts" hidden></span></button>
+      <button data-t="auto">Auto<span class="cnt chip" id="cntAuto" hidden></span></button>
+      <button data-t="journal">Journal</button>
+      <button data-t="runs">Runs</button>
+      <button id="dockMin" style="margin-left:auto" title="Kecilkan panel">▾</button>
+    </div>
+    <div id="dockBody"></div>
+  </section>
+
+  <aside id="chat">
+    <div id="chatHead">
+      <select id="threadSel" aria-label="Thread analisa"></select>
+      <button id="newThread" title="Thread baru">＋</button>
+      <button id="delThread" title="Hapus thread ini">🗑</button>
+    </div>
+    <div id="msgs"></div>
+    <div id="composer">
+      <div class="box">
+        <textarea id="input" rows="2" placeholder="Tanya soal chart… (Enter kirim, Shift+Enter baris baru)"></textarea>
+        <div class="row">
+          <select id="modelSel" aria-label="Model"><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select>
+          <span class="chip" id="ctxChip">-</span>
+          <button id="sendBtn" title="Kirim" aria-label="Kirim">↑</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div id="status">
+    <span><span class="live" id="stBybit"></span>Bybit</span>
+    <span><span class="live" id="stMt5"></span><span id="stMt5Txt">MT5</span></span>
+    <span><span class="live ok" id="stAgent"></span><span id="stAgentTxt">Agent siap</span></span>
+    <span><span class="live" id="stAuto"></span><span id="stAutoTxt">Auto mati</span></span>
+    <span id="acct" class="num"></span>
+    <span class="r" title="Alat bantu analisa, bukan nasihat keuangan. Order hanya terkirim setelah kamu klik Konfirmasi.">Bukan nasihat keuangan · order butuh Konfirmasi</span>
+  </div>
+</div>
+<div id="toasts"></div>
+<script src="/vendor/lightweight-charts.js"></script>
+<script src="/desk.js"></script>
+</body>
+</html>
