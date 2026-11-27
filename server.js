@@ -14,6 +14,8 @@ const desk = require('./lib/desk');
 const deskTools = require('./lib/desk-tools');
 const agent = require('./lib/agent');
 const mt5 = require('./lib/mt5');
+const mt5Accounts = require('./lib/mt5-accounts');
+const autotrade = require('./lib/autotrade');
 
 const PORT = Number(process.env.PORT) || 4817;
 const BYBIT = process.env.BYBIT_BASE_URL || 'https://api.bybit.com';
@@ -212,7 +214,7 @@ function marketCtx(context = {}, by = 'agent') {
     },
     async mt5Read(kind, args = {}) {
       if (kind === 'account') {
-        const a = await mt5.account();
+        const { login, ...a } = await mt5.account(); // login tidak diteruskan ke agent
         return Object.entries(a).map(([k, v]) => `${k}: ${v}`).join('\n');
       }
       if (kind === 'positions') {
@@ -258,6 +260,9 @@ async function alertTick() {
 }
 setInterval(alertTick, 10000);
 
+// Auto trader demo: eksekusi plan MT5 (lib/autotrade.js). Tidak melakukan apa pun bila dimatikan.
+setInterval(() => { autotrade.tick({ mt5 }).catch(e => console.error('autotrade:', e.message)); }, 10000);
+
 // Eksekusi proposal yang sudah dikonfirmasi user: cek order dulu (trade_check_*), lalu kirim ke MT5.
 async function executeProposal(id) {
   let result;
@@ -288,6 +293,14 @@ async function handleDesk(req, res, u) {
       const r = await deskTools.call(String(body.name || ''), body.args || {}, marketCtx(body.context || {}, fromUi ? 'user' : 'agent'));
       return send(res, 200, r);
     } catch (e) { return send(res, 200, { error: e.message }); }
+  }
+  if (u.pathname === '/api/desk/plan/auto') {
+    if (!req.headers.origin) return send(res, 403, { error: 'hanya dari panel' });
+    const db = desk.load();
+    const r = desk.setPlanAuto(db, body.id, body.auto);
+    if (r.error) return send(res, 400, r);
+    desk.save(db);
+    return send(res, 200, { ok: true });
   }
   if (u.pathname === '/api/desk/proposal') {
     if (!req.headers.origin) return send(res, 403, { error: 'konfirmasi hanya dari panel' });
@@ -357,6 +370,32 @@ async function handleAgent(req, res, u) {
 
 async function handleMt5(req, res, u) {
   if (u.pathname === '/api/mt5/status') return send(res, 200, { url: mt5.URL, ...(await mt5.status()), readTools: mt5.READ_TOOLS.size });
+  if (u.pathname === '/api/mt5/accounts' && req.method === 'GET') {
+    const list = mt5Accounts.listAccounts();
+    let active = null;
+    const st = await mt5.status();
+    if (st.connected) { try { const a = await mt5.account(); active = { login: String(a.login), server: a.server, type: a.type }; } catch (e) { /* abaikan */ } }
+    return send(res, 200, { ...list, active, switching: mt5Accounts.isSwitching() });
+  }
+  if (u.pathname === '/api/mt5/switch') {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method tidak didukung' });
+    if (!req.headers.origin) return send(res, 403, { error: 'ganti akun hanya dari panel' });
+    const body = await readJson(req);
+    try { return send(res, 200, await mt5Accounts.switchAccount({ login: String(body.login), server: String(body.server) })); } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+  if (u.pathname === '/api/auto') {
+    if (req.method === 'GET') {
+      const st = autotrade.getState(desk.load());
+      return send(res, 200, { config: st.config, status: st.status || null, account: st.account || null, dayStartEquity: st.dayStartEquity ?? null, log: st.log.slice(-60).reverse() });
+    }
+    if (!req.headers.origin) return send(res, 403, { error: 'hanya dari panel' });
+    const body = await readJson(req);
+    const db = desk.load();
+    const r = autotrade.setConfig(db, body);
+    if (r.error) return send(res, 400, r);
+    desk.save(db);
+    return send(res, 200, r);
+  }
   if (u.pathname === '/api/mt5/account') {
     const st = await mt5.status();
     if (!st.connected) return send(res, 503, { error: st.error });
@@ -386,7 +425,7 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname.startsWith('/api/paper')) return await handlePaper(req, res, u);
     if (u.pathname.startsWith('/api/desk/')) return await handleDesk(req, res, u);
     if (u.pathname.startsWith('/api/agent/')) return await handleAgent(req, res, u);
-    if (u.pathname.startsWith('/api/mt5/')) return await handleMt5(req, res, u);
+    if (u.pathname.startsWith('/api/mt5/') || u.pathname === '/api/auto') return await handleMt5(req, res, u);
     if (u.pathname === '/api/ticker') {
       const symbol = (u.searchParams.get('symbol') || 'BTCUSDT').toUpperCase();
       if (!/^[A-Z0-9]{3,20}$/.test(symbol)) return send(res, 400, { error: 'symbol tidak valid' });

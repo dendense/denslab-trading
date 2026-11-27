@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node server.js",
-    "test": "node test/paper.test.js && node test/risk.test.js && node test/desk.test.js",
+    "test": "node test/paper.test.js && node test/risk.test.js && node test/desk.test.js && node test/autotrade.test.js",
     "bot:backtest": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/backtest.js",
     "bot:paper": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/autotrader.js run --mode paper",
     "bot:demo": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/autotrader.js run --mode demo",

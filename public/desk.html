@@ -131,6 +131,8 @@
     <input id="tabSearch" placeholder="BTCUSDT / XAUUSDc" maxlength="24" autocomplete="off" spellcheck="false" aria-label="Simbol tab baru">
     <button id="addTab" title="Tab chart baru">+</button>
     <div class="tabs-right">
+      <span id="acctType" class="chip" hidden></span>
+      <select id="acctSel" title="Akun MetaTrader 5 (dari riwayat login terminal). Ganti akun akan me-restart MT5." aria-label="Akun MT5" style="max-width:260px"></select>
       <button id="themeBtn" title="Ganti tema">◐</button>
     </div>
   </div>
@@ -156,6 +158,7 @@
       <button data-t="trade">Trade<span class="cnt chip" id="cntTrade" hidden></span></button>
       <button data-t="plans">Plans<span class="cnt chip" id="cntPlans" hidden></span></button>
       <button data-t="alerts">Alerts<span class="cnt chip" id="cntAlerts" hidden></span></button>
+      <button data-t="auto">Auto<span class="cnt chip" id="cntAuto" hidden></span></button>
       <button data-t="journal">Journal</button>
       <button data-t="runs">Runs</button>
       <button id="dockMin" style="margin-left:auto" title="Kecilkan panel">▾</button>
@@ -186,6 +189,7 @@
     <span><span class="live" id="stBybit"></span>Bybit</span>
     <span><span class="live" id="stMt5"></span><span id="stMt5Txt">MT5</span></span>
     <span><span class="live ok" id="stAgent"></span><span id="stAgentTxt">Agent siap</span></span>
+    <span><span class="live" id="stAuto"></span><span id="stAutoTxt">Auto mati</span></span>
     <span id="acct" class="num"></span>
     <span class="r" title="Alat bantu analisa, bukan nasihat keuangan. Order hanya terkirim setelah kamu klik Konfirmasi.">Bukan nasihat keuangan · order butuh Konfirmasi</span>
   </div>

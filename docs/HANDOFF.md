@@ -19,6 +19,7 @@ demo/live untuk engine portofolio.
 | Bot engine BBMA (paper/demo/live) | Ada, tapi backtest menunjukkan rugi; jangan dipakai untuk uang asli |
 | Mode live | Kode ada (`npm run bot:live`), dijaga `BOT_LIVE_CONFIRM`. **Claude tidak pernah menjalankannya**; hanya user |
 | Meja analisa `/desk` (2026-11-27) | Chart + gambar plan/alert, chat agent (`claude -p`), dock Trade/Plans/Alerts/Journal/Runs. MT5 MCP terhubung (token `MT5_MCP_TOKEN` di .env, akun demo Exness-MT5Trial14): chart, akun, posisi dari MT5. Agent belum diuji jalan penuh: CLI `claude` belum login. Izin trading MT5 sedang mati (`trading is not permitted`), jadi format respons `trade_check_*` belum terverifikasi |
+| Akun MT5 + auto demo (2026-11-27) | Pilih akun dari riwayat login MT5 (ganti = restart MT5, belum diuji: butuh password tersimpan). Auto trading demo mengeksekusi plan MT5 (lib/autotrade.js, 11 tes). Belum pernah mengirim order nyata: Algo Trading MT5 mati, format respons trade_check belum terverifikasi |
 | Git | Branch `feat/auto-trader`, PR #1 ke `main` di github.com/dendense/denslab-trading |
 | Tes | `npm test` — 25 tes paper + 12 tes risiko/portofolio, semua lulus |
 

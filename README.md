@@ -138,6 +138,16 @@ journal, dan menyiapkan **proposal** order MT5.
   Eksekusi proposal memakai `trade_send_market_order` / `trade_send_pending_order` setelah `trade_check_*`, dan
   ikut izin Trading di MT5 (Tools → Options → AI Assistant).
 
+### Akun MT5 dan auto trading demo
+
+- **Pilih akun** di kanan atas Desk. Daftarnya diambil dari riwayat login terminal MT5 (nomor + server, tanpa
+  password), dikelompokkan Demo / Real / Lainnya. Mengganti akun menutup lalu membuka ulang MetaTrader 5 dengan akun
+  itu; MT5 memakai password yang tersimpan di terminal (bila tidak tersimpan, isi di jendela login MT5).
+- **Auto trading (tab Auto)** hanya berjalan saat akun aktif bertipe **DEMO** menurut MT5. Di akun real ia jeda
+  otomatis. Plan MT5 aktif yang ditandai "Ikut" dieksekusi market order saat harga masuk zona entry (SL dari plan,
+  TP = TP1, lot dari risiko % equity lewat kalkulator MT5). Plan dibatalkan bila invalidasi/SL/TP1 tersentuh lebih
+  dulu. Pengaman: maks posisi, satu posisi per simbol, batas rugi harian. Butuh Algo Trading menyala di MT5.
+
 ## Pintasan keyboard
 
 | Tombol | Aksi |

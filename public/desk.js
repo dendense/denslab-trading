@@ -332,9 +332,11 @@ function renderDock() {
   } else if (dockTab === 'plans') {
     const list = d.plans.slice().reverse();
     if (!list.length) body.append(el('div', 'Belum ada plan. Minta agent: "analisa BTC H1 dan buat plan".', 'empty'));
-    else body.append(table(['#', 'Dibuat', 'Simbol', 'Arah', 'Zona entry', 'SL', 'TP1', 'TP2', 'RR', 'Invalid', 'Trigger / catatan', 'Status', ''], list.map(p => [
+    else body.append(table(['#', 'Dibuat', 'Simbol', 'Arah', 'Zona entry', 'SL', 'TP1', 'TP2', 'RR', 'Invalid', 'Trigger / catatan', 'Auto demo', 'Status', ''], list.map(p => [
       p.id, when(p.createdAt), p.symbol, { t: p.side.toUpperCase(), cls: p.side === 'buy' ? 'pos' : 'neg' }, `${fmt(p.entryFrom)} – ${fmt(p.entryTo)}`, fmt(p.sl), fmt(p.tp1), fmt(p.tp2), p.rr.toFixed(2), fmt(p.invalidation),
-      { t: [p.trigger, p.note, p.statusNote].filter(Boolean).join(' · '), cls: 'wrap' }, statusChip(p.status),
+      { t: [p.trigger, p.note, p.statusNote].filter(Boolean).join(' · '), cls: 'wrap' },
+      p.source !== 'mt5' ? '-' : p.status !== 'active' ? (p.auto !== false ? 'ya' : 'tidak') : btn(p.auto !== false ? 'Ikut ✓' : 'Tidak', () => setPlanAuto(p, p.auto === false), p.auto !== false ? 'ok' : ''),
+      statusChip(p.status),
       p.status === 'active' ? (() => { const s = el('span'); s.append(btn('Lihat', () => openSymbol(p.symbol)), ' ', btn('Selesai', () => tool('update_plan', { id: p.id, status: 'done' })), ' ', btn('Batal', () => tool('update_plan', { id: p.id, status: 'cancelled' }))); return s; })() : btn('Lihat', () => openSymbol(p.symbol)),
     ])));
   } else if (dockTab === 'alerts') {
@@ -350,6 +352,8 @@ function renderDock() {
       a.id, when(a.createdAt), a.symbol, a.cond === 'above' ? 'naik ke ↑' : 'turun ke ↓', fmt(a.price), { t: a.note, cls: 'wrap' }, statusChip(a.status),
       a.triggeredAt ? `${when(a.triggeredAt)} @ ${fmt(a.triggeredPrice)}` : '-', a.status === 'active' ? btn('Batal', () => tool('cancel_alert', { id: a.id })) : '',
     ])));
+  } else if (dockTab === 'auto') {
+    renderAuto(body);
   } else if (dockTab === 'journal') {
     const f = el('div', null, 'formrow');
     const txt = el('input'); txt.placeholder = `Catatan untuk ${cur().symbol}…`; txt.style.flex = '1'; txt.maxLength = 2000;
@@ -368,6 +372,87 @@ function renderDock() {
     body.append(el('div', '*Estimasi biaya setara API dari CLI. Dengan langganan Claude, ini memakai kuota langganan, bukan tagihan per token.', 'muted formrow'));
   }
 }
+async function setPlanAuto(p, auto) {
+  try { await post('/api/desk/plan/auto', { id: p.id, auto }); toast(`Plan #${p.id} ${auto ? 'ikut' : 'tidak ikut'} auto trading demo`, 'pos'); pollDesk(); } catch (e) { toast(e.message, 'neg'); }
+}
+
+// ===== Auto trading demo =====
+let autoData = null;
+async function pollAuto() {
+  try { autoData = await api('/api/auto'); } catch (e) { return; }
+  const s = autoData.status, on = autoData.config.enabled;
+  const state = !on ? 'off' : s ? s.state : 'paused';
+  $('stAuto').className = 'live ' + (state === 'running' ? 'ok' : state === 'off' ? '' : state === 'halted' ? 'bad' : 'w');
+  $('stAutoTxt').textContent = !on ? 'Auto mati' : state === 'running' ? 'Auto aktif (demo)' : state === 'halted' ? 'Auto berhenti hari ini' : 'Auto jeda';
+  $('stAutoTxt').title = s ? s.text : '';
+  $('cntAuto').hidden = !on; $('cntAuto').textContent = 'ON'; $('cntAuto').className = 'cnt chip ' + (state === 'running' ? 'pos' : 'w');
+  if (dockTab === 'auto') renderDock();
+}
+function renderAuto(body) {
+  const a = autoData;
+  if (!a) { body.append(el('div', 'Memuat…', 'empty')); return; }
+  const c = a.config;
+  const head = el('div', null, 'formrow');
+  const tg = btn(c.enabled ? 'Matikan auto trading' : 'Nyalakan auto trading', () => saveAuto({ enabled: !c.enabled }), c.enabled ? 'bad' : 'ok');
+  head.append(tg, el('span', a.status ? a.status.text : (c.enabled ? 'Menunggu tick pertama…' : 'Auto trading mati'), 'muted'));
+  body.append(head);
+  const f = el('div', null, 'formrow');
+  const num = (label, key, step, w = 70) => { const i = el('input'); i.type = 'number'; i.step = step; i.value = c[key]; i.style.width = w + 'px'; i.dataset.k = key; const l = el('label', label + ' '); l.append(i); f.append(l); return i; };
+  const inputs = [num('Risiko/trade %', 'riskPct', '0.1'), num('Maks posisi', 'maxPositions', '1', 56), num('Batas rugi harian %', 'maxDailyLossPct', '0.5')];
+  f.append(btn('Simpan', () => saveAuto(Object.fromEntries(inputs.map(i => [i.dataset.k, +i.value])))));
+  body.append(f);
+  body.append(el('div', 'Hanya berjalan saat akun MT5 aktif bertipe DEMO (dicek tiap 10 detik dan tepat sebelum kirim order). Plan MT5 aktif yang ditandai "Ikut" dieksekusi market order saat harga masuk zona entry, SL dari plan, TP = TP1. Plan dibatalkan bila invalidasi/SL/TP1 tersentuh lebih dulu. Algo Trading di MT5 harus menyala.', 'muted formrow'));
+  if (!a.log.length) body.append(el('div', 'Belum ada aktivitas auto trading.', 'empty'));
+  else body.append(table(['Waktu', 'Plan', 'Simbol', 'Kejadian', 'Detail'], a.log.map(x => [
+    when(x.at), x.planId ? '#' + x.planId : '-', x.symbol || '-',
+    statusChip({ order: 'sent', invalid: 'invalid', skip: 'expired', error: 'failed' }[x.event] || x.event),
+    { t: x.event === 'order' ? `${x.side.toUpperCase()} ${x.volume} lot @~${fmt(x.price)} SL ${fmt(x.sl)} TP ${fmt(x.tp)} · ${x.text || ''}` : x.text, cls: 'wrap' },
+  ])));
+}
+async function saveAuto(patch) {
+  if (patch.enabled === true && !confirm('Nyalakan auto trading?\n\nOrder akan dikirim otomatis TANPA konfirmasi, tapi hanya saat akun MT5 aktif bertipe DEMO. Di akun real, auto trading otomatis jeda.')) return;
+  try { await post('/api/auto', patch); toast(patch.enabled === undefined ? 'Pengaturan auto disimpan' : patch.enabled ? 'Auto trading demo menyala' : 'Auto trading mati', 'pos'); pollAuto(); } catch (e) { toast(e.message, 'neg'); }
+}
+
+// ===== Pilih akun MT5 =====
+let acctList = null;
+const acctLabel = a => `${a.type === 'demo' ? 'DEMO' : a.type === 'real' ? 'REAL' : '?'} ${a.login} · ${a.server}`;
+async function pollAccounts() {
+  try { acctList = await api('/api/mt5/accounts'); } catch (e) { return; }
+  const sel = $('acctSel'), act = acctList.active;
+  sel.innerHTML = '';
+  const groups = [['demo', 'Demo'], ['real', 'Real / Live'], ['unknown', 'Lainnya (prop / tidak diketahui)']];
+  if (!act) sel.append(new Option(mt5State.connected ? 'Akun MT5: memuat…' : 'MT5 tidak terhubung', ''));
+  for (const [type, label] of groups) {
+    const list = acctList.accounts.filter(a => a.type === type);
+    if (!list.length) continue;
+    const g = document.createElement('optgroup'); g.label = label;
+    for (const a of list) { const o = new Option(acctLabel(a), `${a.login}|${a.server}`); g.append(o); }
+    sel.append(g);
+  }
+  sel.value = act ? `${act.login}|${act.server}` : '';
+  const chip = $('acctType');
+  chip.hidden = !act;
+  if (act) { const demo = String(act.type).toLowerCase() === 'demo'; chip.textContent = demo ? 'DEMO' : String(act.type || '?').toUpperCase(); chip.className = 'chip ' + (demo ? 'pos' : 'neg'); }
+}
+$('acctSel').onchange = async e => {
+  const [login, server] = e.target.value.split('|');
+  const a = acctList && acctList.accounts.find(x => x.login === login && x.server === server);
+  if (!a) return;
+  const warn = a.type === 'demo' ? '' : `\n\n⚠ Akun ini ${a.type === 'real' ? 'REAL (uang asli)' : 'bukan demo yang dikenali'}. Auto trading akan jeda. Proposal order yang kamu konfirmasi memakai akun ini.`;
+  if (!confirm(`Ganti akun MT5 ke ${acctLabel(a)}?\n\nMetaTrader 5 akan ditutup lalu dibuka lagi. EA di chart ikut restart. Bila password akun tidak tersimpan di MT5, isi di jendela login MT5.${warn}`)) { pollAccounts(); return; }
+  try {
+    await post('/api/mt5/switch', { login, server });
+    toast(`MT5 dibuka ulang dengan ${acctLabel(a)}. Menunggu terhubung…`, 'w');
+    for (let i = 0; i < 24; i++) {
+      await new Promise(r => setTimeout(r, 5000));
+      await pollMt5(); await pollAccounts();
+      if (acctList && acctList.active && acctList.active.login === login) { toast(`Terhubung ke ${acctLabel(a)}`, 'pos'); loadChart(true); return; }
+    }
+    toast('Belum terhubung ke akun baru. Cek jendela MT5 (mungkin minta password).', 'neg');
+  } catch (err) { toast(err.message, 'neg'); pollAccounts(); }
+};
+
 function openSymbol(sym) {
   const i = tabs.findIndex(t => t.symbol === sym);
   if (i >= 0) switchTab(i); else { tabs.push({ symbol: sym, interval: cur().interval }); switchTab(tabs.length - 1); }
@@ -569,4 +654,6 @@ pollDesk().then(loadThread);
 setInterval(() => loadChart(false), 10000);
 setInterval(pollDesk, 3000);
 setInterval(pollMt5, 15000);
-setInterval(() => { if (mt5State.connected) pollAccount(); }, 5000);
+setInterval(() => { if (mt5State.connected) pollAccount(); pollAuto(); }, 5000);
+setInterval(pollAccounts, 30000);
+pollAuto(); setTimeout(pollAccounts, 1500);
