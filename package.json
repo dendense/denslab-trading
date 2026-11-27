@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node server.js",
-    "test": "node test/paper.test.js && node test/risk.test.js",
+    "test": "node test/paper.test.js && node test/risk.test.js && node test/desk.test.js",
     "bot:backtest": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/backtest.js",
     "bot:paper": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/autotrader.js run --mode paper",
     "bot:demo": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/autotrader.js run --mode demo",
@@ -17,6 +17,7 @@
     "bot:fetch": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/fetch-history.js",
     "bot:research": "node bot/research.js",
     "mt5:test": "node bot/mt5-tester.js",
+    "desk:mcp": "node bot/desk-mcp.js",
     "bot:paper:portfolio": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/autotrader.js run --mode paper --engine portfolio",
     "bot:backtest:portfolio": "BYBIT_BASE_URL=${BYBIT_BASE_URL:-https://api.bybit.nl} node bot/portfolio-backtest.js"
   }

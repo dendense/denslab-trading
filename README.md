@@ -115,6 +115,24 @@ Pengaman bawaan: maks 1 posisi, kill switch di equity $10, stop harian di rugi 8
 
 > Dengan modal $20, qty minimum Bybit membuat banyak sinyal ETH/BTC tidak bisa diambil tanpa melebihi risiko; bot melewatinya dan mencatat alasannya. Hasil backtest bukan jaminan, dan futures berleverage bisa menghabiskan modal.
 
+## Meja analisa + agent (`/desk`)
+
+Halaman kedua di <http://localhost:4817/desk>: tab chart, panel chat agent Claude di kanan, dan dock bawah
+(Trade, Plans, Alerts, Journal, Runs). Agent membaca **data** chart (OHLCV ringkas, EMA/RSI/ATR/BB, struktur swing
+HH/LH/HL/LL) lewat tools, bukan screenshot, jadi hemat token. Ia juga bisa mencari berita (WebSearch), menyimpan
+plan dan menggambarnya di chart (zona entry, SL, TP, invalidasi, panah, label), memasang alert harga, menulis
+journal, dan menyiapkan **proposal** order MT5.
+
+- **Order tidak pernah terkirim otomatis.** Proposal muncul di tab Trade; order baru dikirim setelah kamu klik
+  Konfirmasi (kedaluwarsa 15 menit, SL wajib).
+- **Backend agent:** Claude Code CLI (`claude -p`) memakai langganan Claude-mu, tanpa API key. Login sekali di
+  terminal: jalankan `claude` lalu `/login`. Agent hanya punya tools Denslab + WebSearch/WebFetch (tanpa shell/file).
+- **Tools agent** ada di `lib/desk-tools.js`, disajikan sebagai MCP stdio oleh `bot/desk-mcp.js`.
+- **MT5:** terminal MetaTrader 5 build 6275+ punya MCP bawaan di `http://127.0.0.1:22346/mcp` (lihat
+  `config/assistant.ini` di folder MT5). Server membaca statusnya (`GET /api/mt5/status`, `GET /api/mt5/tools`).
+  Data chart, akun, posisi, dan eksekusi MT5 baru aktif setelah nama tool MT5 dipetakan di `lib/mt5.js`.
+  Sampai itu, chart desk memakai data Bybit.
+
 ## Pintasan keyboard
 
 | Tombol | Aksi |

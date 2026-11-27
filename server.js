@@ -10,6 +10,10 @@ const { buildPlan } = require('./lib/plan');
 const paper = require('./lib/paper');
 const { regimeAt } = require('./lib/regime');
 const { pfRiskPct } = require('./lib/portfolio');
+const desk = require('./lib/desk');
+const deskTools = require('./lib/desk-tools');
+const agent = require('./lib/agent');
+const mt5 = require('./lib/mt5');
 
 const PORT = Number(process.env.PORT) || 4817;
 const BYBIT = process.env.BYBIT_BASE_URL || 'https://api.bybit.com';
@@ -185,6 +189,170 @@ async function handlePaper(req, res, u) {
   return send(res, 200, { ...r, ...paper.summarize(db) });
 }
 
+// ===== Meja analisa (harness agent) =====
+const isBybitSymbol = s => /^[A-Z0-9]{2,20}(USDT|USDC|PERP)$/.test(s);
+function marketCtx(context = {}, by = 'agent') {
+  return {
+    by,
+    defaultSource: sym => (context.symbol === sym && context.source) || (isBybitSymbol(sym) ? 'bybit' : 'mt5'),
+    async candles(source, symbol, tf, limit) {
+      if (source === 'mt5') throw mt5.notMapped('candles');
+      if (!INTERVALS.has(tf)) throw new Error('interval tidak didukung Bybit');
+      return getKlines('linear', symbol.toUpperCase(), tf, Math.min(1000, limit || 300));
+    },
+    async ticker(source, symbol) {
+      if (source === 'mt5') throw mt5.notMapped('ticker');
+      const [t] = await getTickers(symbol.toUpperCase());
+      if (!t) throw new Error('ticker tidak ditemukan');
+      return { last: t.last, mark: t.mark, high24: t.high24, low24: t.low24, chg24Pct: +t.chg24Pct.toFixed(2), funding: t.funding, oiValue: t.oiValue };
+    },
+    async symbols(source, q) {
+      if (source === 'mt5') throw mt5.notMapped('symbols');
+      return (await getTickers()).map(t => t.symbol).filter(s => s.includes(q));
+    },
+    async mt5Read(kind) { throw mt5.notMapped(kind); },
+  };
+}
+
+// Tampilan state meja untuk UI. Token proposal hanya dikirim ke UI (header X-Desk-UI), tidak ke agent.
+function deskState(db, withTokens) {
+  desk.expireProposals(db);
+  return {
+    rev: db.rev,
+    plans: db.plans.slice(-100), drawings: db.drawings, alerts: db.alerts.slice(-100),
+    journal: db.journal.slice(-60).reverse(), runs: db.runs.slice(-40).reverse(),
+    proposals: db.proposals.slice(-40).reverse().map(p => (withTokens && p.status === 'pending' ? p : desk.stripToken(p))),
+    threads: db.threads.map(t => ({ id: t.id, title: t.title, updatedAt: t.updatedAt, n: t.messages.length })).reverse(),
+  };
+}
+
+// Pemantau alert harga tiap 10 detik.
+let alertBusy = false;
+async function alertTick() {
+  if (alertBusy) return;
+  alertBusy = true;
+  try {
+    const active = desk.load().alerts.filter(a => a.status === 'active');
+    if (!active.length) return;
+    const prices = {};
+    if (active.some(a => a.source === 'bybit')) {
+      for (const t of await getTickers()) prices['bybit:' + t.symbol] = t.last;
+    }
+    const db = desk.load(); // baca ulang setelah await
+    if (desk.evaluateAlerts(db, prices).length) desk.save(db);
+  } catch (e) { /* coba lagi di tick berikutnya */ } finally { alertBusy = false; }
+}
+setInterval(alertTick, 10000);
+
+// Eksekusi proposal yang sudah dikonfirmasi user. Sampai MAP.order MT5 diisi, hasilnya gagal dengan alasan jelas.
+async function executeProposal(id) {
+  let result;
+  try {
+    if (!mt5.mapped('order')) throw mt5.notMapped('order');
+    const db0 = desk.load(), p = db0.proposals.find(x => x.id === id);
+    const r = await mt5.callTrade(mt5.MAP.order.tool, mt5.MAP.order.args(p));
+    result = { status: 'sent', execResult: mt5.textOf(r).slice(0, 500) };
+  } catch (e) { result = { status: 'failed', execError: e.message }; }
+  const db = desk.load(), p = db.proposals.find(x => x.id === id);
+  if (p) { Object.assign(p, result, { executedAt: Date.now() }); desk.save(db); }
+  return result;
+}
+
+async function handleDesk(req, res, u) {
+  if (req.method === 'GET' && u.pathname === '/api/desk/state') {
+    const db = desk.load();
+    if (u.searchParams.get('rev') === String(db.rev)) return send(res, 200, { rev: db.rev, same: true });
+    return send(res, 200, deskState(db, req.headers['x-desk-ui'] === '1'));
+  }
+  if (req.method !== 'POST') return send(res, 405, { error: 'method tidak didukung' });
+  const body = await readJson(req);
+  if (u.pathname === '/api/desk/tool') {
+    const fromUi = !!req.headers.origin;
+    // Dari UI hanya aksi meja ringan; data pasar & proposal order lewat agent.
+    const UI_OK = new Set(['cancel_alert', 'create_alert', 'update_plan', 'clear_drawings', 'add_journal']);
+    if (fromUi && !UI_OK.has(body.name)) return send(res, 403, { error: 'aksi ini hanya untuk agent' });
+    try {
+      const r = await deskTools.call(String(body.name || ''), body.args || {}, marketCtx(body.context || {}, fromUi ? 'user' : 'agent'));
+      return send(res, 200, r);
+    } catch (e) { return send(res, 200, { error: e.message }); }
+  }
+  if (u.pathname === '/api/desk/proposal') {
+    if (!req.headers.origin) return send(res, 403, { error: 'konfirmasi hanya dari panel' });
+    const db = desk.load();
+    const r = desk.decideProposal(db, body.id, body.token, body.decision);
+    if (r.error) return send(res, 400, r);
+    desk.save(db);
+    if (r.proposal.status === 'confirmed') return send(res, 200, await executeProposal(r.proposal.id));
+    return send(res, 200, { status: r.proposal.status });
+  }
+  return send(res, 404, { error: 'endpoint tidak ada' });
+}
+
+async function handleAgent(req, res, u) {
+  if (req.method === 'GET' && u.pathname === '/api/agent/thread') {
+    const t = desk.getThread(desk.load(), u.searchParams.get('id'));
+    return t ? send(res, 200, { id: t.id, title: t.title, messages: t.messages, busy: agent.busy() }) : send(res, 404, { error: 'thread tidak ada' });
+  }
+  if (req.method !== 'POST') return send(res, 405, { error: 'method tidak didukung' });
+  const body = await readJson(req);
+  if (u.pathname === '/api/agent/stop') return send(res, 200, { stopped: agent.stop() });
+  if (u.pathname === '/api/agent/thread/delete') {
+    const db = desk.load(); db.threads = db.threads.filter(t => t.id !== Number(body.id)); desk.save(db);
+    return send(res, 200, { ok: true });
+  }
+  if (u.pathname !== '/api/agent/chat') return send(res, 404, { error: 'endpoint tidak ada' });
+  const message = String(body.message || '').trim().slice(0, 4000);
+  if (!message) return send(res, 400, { error: 'pesan kosong' });
+  if (agent.busy()) return send(res, 409, { error: 'agent sedang berjalan' });
+  const ctx = body.context && desk.SYMBOL_RE.test(String(body.context.symbol || '')) ? {
+    symbol: body.context.symbol, interval: String(body.context.interval || '').slice(0, 4), source: body.context.source === 'mt5' ? 'mt5' : 'bybit',
+  } : {};
+  const model = agent.MODELS[body.model] ? body.model : 'opus';
+
+  let db = desk.load();
+  let thread = body.threadId ? desk.getThread(db, body.threadId) : null;
+  if (!thread) thread = desk.createThread(db, message.split('\n')[0]);
+  desk.pushMessage(thread, { role: 'user', text: message, context: ctx });
+  const threadId = thread.id, sessionId = thread.sessionId;
+  desk.save(db);
+
+  res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+  const emit = ev => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`); };
+  emit({ type: 'thread', threadId });
+  const started = agent.run({
+    message, model, sessionId, context: ctx, deskUrl: `http://127.0.0.1:${PORT}`,
+    onEvent(ev) {
+      if (ev.type !== 'done') return emit(ev);
+      db = desk.load();
+      const t = desk.getThread(db, threadId);
+      if (t) {
+        if (ev.sessionId && !ev.error) t.sessionId = ev.sessionId;
+        desk.pushMessage(t, { role: 'assistant', text: ev.text, tools: ev.tools, toolErrors: ev.toolErrors, error: ev.error, costUsd: ev.costUsd, model });
+      }
+      desk.addRun(db, {
+        at: Date.now(), threadId, model, prompt: message.slice(0, 160), symbol: ctx.symbol || null,
+        tools: ev.tools.length, toolErrors: ev.toolErrors, turns: ev.turns, costUsd: ev.costUsd, durationMs: ev.durationMs, usage: ev.usage, error: ev.error,
+      });
+      desk.save(db);
+      emit(ev);
+      res.end();
+    },
+  });
+  if (started.error) { emit({ type: 'done', error: started.error, text: '', tools: [], toolErrors: 0 }); res.end(); return; }
+  res.on('close', () => { if (!res.writableEnded) agent.stop(); });
+}
+
+async function handleMt5(req, res, u) {
+  if (u.pathname === '/api/mt5/status') return send(res, 200, { url: mt5.URL, ...(await mt5.status()), mapped: Object.fromEntries(Object.keys(mt5.MAP).map(k => [k, mt5.mapped(k)])) });
+  if (u.pathname === '/api/mt5/tools') {
+    const st = await mt5.status();
+    if (!st.connected) return send(res, 503, { error: st.error });
+    const tools = await mt5.listTools();
+    return send(res, 200, { tools: tools.map(t => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations })) });
+  }
+  return send(res, 404, { error: 'endpoint tidak ada' });
+}
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   try {
@@ -197,6 +365,9 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (u.pathname.startsWith('/api/paper')) return await handlePaper(req, res, u);
+    if (u.pathname.startsWith('/api/desk/')) return await handleDesk(req, res, u);
+    if (u.pathname.startsWith('/api/agent/')) return await handleAgent(req, res, u);
+    if (u.pathname.startsWith('/api/mt5/')) return await handleMt5(req, res, u);
     if (u.pathname === '/api/ticker') {
       const symbol = (u.searchParams.get('symbol') || 'BTCUSDT').toUpperCase();
       if (!/^[A-Z0-9]{3,20}$/.test(symbol)) return send(res, 400, { error: 'symbol tidak valid' });
@@ -227,7 +398,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
     // File statis
-    const rel = u.pathname === '/' ? '/index.html' : u.pathname;
+    const rel = u.pathname === '/' ? '/index.html' : u.pathname === '/desk' ? '/desk.html' : u.pathname;
     const file = path.normalize(path.join(PUBLIC_DIR, rel));
     if (!file.startsWith(PUBLIC_DIR + path.sep)) return send(res, 403, 'Forbidden', 'text/plain');
     fs.readFile(file, (err, buf) => {
