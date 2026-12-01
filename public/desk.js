@@ -28,8 +28,8 @@ async function api(url, opts) {
 }
 const post = (url, body) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-const TFS = [['5', 'M5'], ['15', 'M15'], ['60', 'H1'], ['240', 'H4'], ['D', 'D1']];
-const TF_SEC = { 1: 60, 5: 300, 15: 900, 30: 1800, 60: 3600, 240: 14400, D: 86400, W: 604800 };
+const TFS = [['1', 'M1'], ['3', 'M3'], ['5', 'M5'], ['15', 'M15'], ['30', 'M30'], ['60', 'H1'], ['240', 'H4'], ['D', 'D1']];
+const TF_SEC = { 1: 60, 3: 180, 5: 300, 15: 900, 30: 1800, 60: 3600, 240: 14400, D: 86400, W: 604800 };
 const TF_NAME = Object.fromEntries(TFS);
 const srcOf = sym => (/^[A-Z0-9]{2,20}(USDT|USDC|PERP)$/.test(sym) ? 'bybit' : 'mt5');
 
