@@ -64,6 +64,8 @@ Agent juga bisa menggambar `vline`, `rect`, dan `fib` lewat tool `draw`.
 
 ## Setup sekali
 
+Cara cepat: `npm run setup`. Wizard memeriksa langkah 1 dan 3 di bawah, membuka login Claude bila perlu, lalu menerima tempelan token MCP MT5 (tersembunyi), mengetesnya, dan menyimpannya ke `.env` (izin 600). Langkah manualnya:
+
 1. **Login CLI Claude.** Agent berjalan lewat `claude -p` memakai langganan Claude-mu, tanpa API key. Jalankan
    `claude` di terminal, lalu `/login`.
 2. **Buka MetaTrader 5** (build 6275+). Biarkan **Algo Trading** mati sampai kamu memang mau mengirim order.

@@ -11,7 +11,7 @@
   <img alt="version v0.1.0" src="https://img.shields.io/badge/version-v0.1.0-3b82f6">
   <img alt="Node.js 18+" src="https://img.shields.io/badge/node-%E2%89%A518-2ebd85?logo=nodedotjs&logoColor=white">
   <img alt="0 dependencies" src="https://img.shields.io/badge/dependencies-0-2ebd85">
-  <img alt="64 tests passing" src="https://img.shields.io/badge/tests-64%20lulus-2ebd85">
+  <img alt="70 tests passing" src="https://img.shields.io/badge/tests-70%20lulus-2ebd85">
   <img alt="Claude Code agent" src="https://img.shields.io/badge/agent-Claude%20Code-D97757?logo=anthropic&logoColor=white">
   <img alt="MetaTrader 5 MCP" src="https://img.shields.io/badge/MetaTrader%205-MCP-0b5394">
   <img alt="data Bybit and MT5" src="https://img.shields.io/badge/data-Bybit%20%C2%B7%20MT5-f0b90b">
@@ -59,7 +59,20 @@ Simbol bawaan dashboard: BTCUSDT, ETHUSDT, SOLUSDT, HYPEUSDT, XAUUSDT (emas), da
 
 Butuh **Node.js 18 atau lebih baru**. Tidak ada dependensi yang perlu di-install.
 
-### 1. Jalankan
+### 1. Setup (sekali)
+
+```bash
+npm run setup
+```
+
+Wizard memeriksa Node.js, CLI Claude, dan MetaTrader 5, lalu memandu yang belum siap:
+
+- **Agent Claude** memakai akun Claude **milikmu sendiri**. Kalau belum login, wizard membuka `claude auth login` di browser. Bisa pakai langganan Claude atau Anthropic Console (API). `ANTHROPIC_API_KEY` di environment juga diterima.
+- **MetaTrader 5** memakai terminal dan token MCP **milikmu sendiri**. Di MT5 (build 6275+), buka **Tools → Options → MCP**, centang *Enable internal server* (`http://127.0.0.1:22346/mcp`), lalu klik **Copy**. Tempel token di wizard. Ketikanmu tidak ditampilkan di layar, token dites ke MT5, lalu disimpan ke `.env` dengan izin `600`.
+
+Dashboard Bybit tidak butuh akun apa pun. Agent dan MT5 opsional. `npm run setup -- --check` hanya memeriksa tanpa bertanya atau menulis apa pun.
+
+### 2. Jalankan
 
 ```bash
 npm start
@@ -79,26 +92,9 @@ scripts/launchagent.sh status       # restart | logs | uninstall
 
 Log ada di `data/logs/server.log`.
 
-### 2. Hubungkan agent (opsional)
+> **Jalankan di komputermu sendiri, jangan di-hosting untuk orang lain.** Server ini tidak punya login dan hanya mendengarkan di `127.0.0.1`. Siapa pun yang bisa membukanya bisa memakai akun MT5 dan langganan Claude pemilik server. Setiap orang meng-clone repo dan memakai akunnya masing-masing.
 
-Agent memakai Claude Code CLI dengan langganan Claude-mu. Login sekali:
-
-```bash
-claude
-```
-
-Lalu ketik `/login` di dalamnya.
-
-### 3. Hubungkan MetaTrader 5 (opsional)
-
-1. Di MT5 (build 6275+), buka **Tools → Options → MCP**. Centang *Enable internal server* dengan Address `http://127.0.0.1:22346/mcp`, lalu klik **Copy**.
-2. Ambil token setelah `Bearer ` dan tulis ke `.env`:
-   ```
-   MT5_MCP_TOKEN=<token>
-   ```
-3. Status bar Desk akan menampilkan **MT5 terhubung** beserta saldo akun.
-
-Detail, izin trading, dan troubleshooting ada di [docs/DESK.md](docs/DESK.md).
+Pengaturan manual, izin trading, dan troubleshooting ada di [docs/DESK.md](docs/DESK.md).
 
 ### Tes
 
@@ -106,7 +102,7 @@ Detail, izin trading, dan troubleshooting ada di [docs/DESK.md](docs/DESK.md).
 npm test
 ```
 
-Isinya 64 tes: paper trading, risiko/tier, Desk (validasi, tools, MCP stdio, argumen agent), dan auto trading demo.
+Isinya 70 tes: paper trading, risiko/tier, Desk (validasi, tools, MCP stdio, argumen agent), auto trading demo, dan wizard setup.
 
 ---
 
