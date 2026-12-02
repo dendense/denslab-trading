@@ -188,5 +188,7 @@ Kode: `lib/autotrade.js` (fungsi murni `decide()` dan `sizeLots()`, plus `tick()
 | `simbol X tidak ada di Market Watch MT5` | Akun ini memakai nama lain (Exness demo: akhiran `m`, mis. `XAUUSDm`) |
 | `trading is not permitted` | Algo Trading MT5 mati, atau Trading di Options → AI Assistant tidak diizinkan |
 | `CLI claude belum login` | Jalankan `claude` di terminal, lalu `/login` |
+| Server mati setelah Mac sleep | Server dijalankan app lain (mis. preview Claude) yang ikut berhenti. Pasang `scripts/launchagent.sh install` agar dijaga launchd |
+| LaunchAgent restart terus (`last exit code = 1`) | Port sudah dipakai server lain. Cek `lsof -iTCP:4818 -sTCP:LISTEN`, hentikan server lama, lalu `scripts/launchagent.sh logs` |
 | Ganti akun tidak terhubung | Password akun tidak tersimpan di MT5; isi di jendela login MT5 |
 | Auto: "risiko terlalu kecil untuk lot minimum" | Naikkan saldo demo atau risiko %, atau perlebar jarak plan |
