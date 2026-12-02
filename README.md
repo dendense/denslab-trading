@@ -70,6 +70,15 @@ Dashboard ada di <http://localhost:4817>, dan Desk di <http://localhost:4817/des
 > Script `start` memakai sintaks shell POSIX (macOS/Linux). Di Windows jalankan langsung:
 > `set BYBIT_BASE_URL=https://api.bybit.nl && node server.js`
 
+**Selalu hidup (macOS).** Agar server tetap jalan setelah sleep atau terminal ditutup, pasang sebagai LaunchAgent. Server jalan saat login, hidup lagi bila mati, dan auto trader demo ikut berjalan terus:
+
+```bash
+scripts/launchagent.sh install      # port 4818; ganti dengan PORT=xxxx
+scripts/launchagent.sh status       # restart | logs | uninstall
+```
+
+Log ada di `data/logs/server.log`.
+
 ### 2. Hubungkan agent (opsional)
 
 Agent memakai Claude Code CLI dengan langganan Claude-mu. Login sekali:

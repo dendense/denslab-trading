@@ -28,8 +28,8 @@ async function api(url, opts) {
 }
 const post = (url, body) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-const TFS = [['5', 'M5'], ['15', 'M15'], ['60', 'H1'], ['240', 'H4'], ['D', 'D1']];
-const TF_SEC = { 1: 60, 5: 300, 15: 900, 30: 1800, 60: 3600, 240: 14400, D: 86400, W: 604800 };
+const TFS = [['1', 'M1'], ['3', 'M3'], ['5', 'M5'], ['15', 'M15'], ['30', 'M30'], ['60', 'H1'], ['240', 'H4'], ['D', 'D1']];
+const TF_SEC = { 1: 60, 3: 180, 5: 300, 15: 900, 30: 1800, 60: 3600, 240: 14400, D: 86400, W: 604800 };
 const TF_NAME = Object.fromEntries(TFS);
 const srcOf = sym => (/^[A-Z0-9]{2,20}(USDT|USDC|PERP)$/.test(sym) ? 'bybit' : 'mt5');
 
@@ -544,8 +544,11 @@ function renderDock() {
       const pick = (x, ks) => { for (const k of ks) if (x[k] != null && x[k] !== '') return x[k]; return null; };
       const rows = [...acct.positions.map(x => ['posisi', x]), ...acct.orders.map(x => ['order', x])].map(([kind, x]) => {
         const pl = pick(x, ['profit']);
-        return [kind, pick(x, ['ticket', 'position_ticket', 'order_ticket']), pick(x, ['symbol']), pick(x, ['type']), pick(x, ['volume', 'volume_current', 'volume_initial']),
-          fmt(pick(x, ['price_open', 'price'])), fmt(pick(x, ['sl'])), fmt(pick(x, ['tp'])), fmt(pick(x, ['price_current'])), pl == null ? '-' : { t: fmt(pl), cls: pl >= 0 ? 'pos' : 'neg' }];
+        // Nama field MCP MT5: position_id/order_id, action|type, stop_loss, take_profit, price_last.
+        return [kind, pick(x, kind === 'order' ? ['order_id', 'ticket'] : ['position_id', 'ticket']), pick(x, ['symbol']), pick(x, ['action', 'type']),
+          pick(x, ['volume', 'volume_current', 'volume_initial']), fmt(pick(x, ['price_open', 'price_order', 'price'])),
+          fmt(pick(x, ['stop_loss', 'sl'])), fmt(pick(x, ['take_profit', 'tp'])), fmt(pick(x, ['price_last', 'price_current'])),
+          pl == null ? '-' : { t: fmt(pl), cls: pl >= 0 ? 'pos' : 'neg' }];
       });
       body.append(table(['Jenis', 'Ticket', 'Simbol', 'Tipe', 'Lot', 'Open', 'SL', 'TP', 'Harga', 'Profit'], rows));
     }
