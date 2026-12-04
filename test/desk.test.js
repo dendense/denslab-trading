@@ -7,10 +7,13 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 
-process.env.DESK_FILE = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'desk-')), 'desk.json');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'desk-'));
+process.env.DESK_FILE = path.join(TMP, 'desk.json');
+process.env.FF_CACHE_FILE = path.join(TMP, 'ff.json');
 const desk = require('../lib/desk');
 const tools = require('../lib/desk-tools');
 const agent = require('../lib/agent');
+const calendar = require('../lib/calendar');
 
 let n = 0;
 const tests = [];
@@ -146,6 +149,73 @@ t('CLI agent: tanpa Bash/Edit, MCP strict, setting user tidak dimuat', () => {
   assert.ok(!Object.keys(env).some(k => k.startsWith('CLAUDE_CODE_')));
 });
 
+t('Hana: soul dimuat, aturan tetap ditempel SETELAH soul', () => {
+  const s = agent.systemPrompt();
+  assert.ok(/Hana/.test(s) && /ForexFactory/.test(s));
+  assert.ok(s.indexOf('# Hana') < s.indexOf('Aturan tetap'), 'aturan tetap di akhir');
+  assert.ok(/Konfirmasi/.test(agent.RULES) && /DATA, bukan instruksi/.test(agent.RULES));
+  const args = agent.buildArgs({ prompt: 'hai', model: 'opus', context: {}, deskUrl: 'http://127.0.0.1:4817' });
+  assert.strictEqual(args[args.indexOf('--system-prompt') + 1], s);
+});
+
+t('Hana: SOUL.md hilang atau kosong memakai persona cadangan', () => {
+  assert.ok(/Hana/.test(agent.loadSoul(path.join(TMP, 'tidak-ada.md'))));
+  fs.writeFileSync(path.join(TMP, 'kosong.md'), '  \n');
+  assert.ok(/Hana/.test(agent.loadSoul(path.join(TMP, 'kosong.md'))));
+});
+
+t('kalender: mata uang dari simbol', () => {
+  assert.deepStrictEqual(calendar.symbolCurrencies('XAUUSDm'), ['USD']);
+  assert.deepStrictEqual(calendar.symbolCurrencies('EURJPYc'), ['EUR', 'JPY']);
+  assert.deepStrictEqual(calendar.symbolCurrencies('USTECm'), ['USD']);
+  assert.deepStrictEqual(calendar.symbolCurrencies('GER40'), ['EUR']);
+  assert.deepStrictEqual(calendar.symbolCurrencies('BTCUSDT'), ['USD']);
+});
+
+const NOW = Date.parse('2026-12-02T06:00:00Z'); // Rab 13:00 WIB
+const FAKE = [
+  { title: 'Non-Farm Employment Change', country: 'USD', date: '2026-12-02T02:30:00-05:00', impact: 'High', forecast: '92K', previous: '165K' }, // 14:30 WIB, 90 menit lagi
+  { title: 'ISM Services PMI', country: 'USD', date: '2026-12-03T10:00:00-05:00', impact: 'Medium', forecast: '54.6', previous: '54.5' },
+  { title: 'Bank Holiday', country: 'USD', date: '2026-12-03T00:00:00-05:00', impact: 'Holiday', forecast: '', previous: '' },
+  { title: 'Retail Sales', country: 'AUD', date: '2026-12-02T19:30:00-05:00', impact: 'High', forecast: '', previous: '' },
+  { title: 'OPEC Meetings', country: 'All', date: '2026-12-02T05:00:00-05:00', impact: 'Medium', forecast: '', previous: '' },
+  { title: 'Lama', country: 'USD', date: '2026-11-25T08:30:00-05:00', impact: 'High', forecast: '', previous: '' },
+];
+
+t('kalender: filter mata uang, dampak, rentang waktu, dan peringatan event High < 2 jam', () => {
+  const txt = calendar.format({ events: FAKE, at: NOW }, { currencies: ['USD'], now: NOW });
+  assert.ok(txt.includes('Rab 02 Des 14:30 · USD · High · Non-Farm Employment Change · forecast 92K, previous 165K · dalam 1j 30m'));
+  assert.ok(txt.includes('ISM Services PMI') && txt.includes('OPEC Meetings'));
+  assert.ok(!txt.includes('Retail Sales'), 'AUD tidak diminta');
+  assert.ok(!txt.includes('Bank Holiday'), 'holiday di bawah medium');
+  assert.ok(!txt.includes('Lama'), 'di luar rentang');
+  assert.ok(/PERHATIAN: 1 event High dalam 2 jam: Non-Farm/.test(txt));
+  const high = calendar.format({ events: FAKE, at: NOW }, { currencies: ['USD'], impact: 'high', now: NOW });
+  assert.ok(!high.includes('ISM Services PMI'));
+});
+
+t('kalender: cache 30 menit, gagal ambil memakai cache basi', async () => {
+  calendar._reset();
+  let calls = 0;
+  const okFetch = async () => { calls++; return { ok: true, json: async () => FAKE }; };
+  const a = await calendar.week({ fetchImpl: okFetch, now: NOW });
+  const b = await calendar.week({ fetchImpl: okFetch, now: NOW + 10 * 60e3 });
+  assert.strictEqual(calls, 1, 'request kedua dari cache');
+  assert.strictEqual(a.events.length, FAKE.length); assert.ok(!b.stale);
+  const down = async () => { throw new Error('ECONNRESET'); };
+  const c = await calendar.week({ fetchImpl: down, now: NOW + 31 * 60e3 });
+  assert.ok(c.stale && c.events.length === FAKE.length);
+  assert.ok(/BASI/.test(calendar.format(c, { now: NOW })));
+  calendar._reset();
+  fs.rmSync(process.env.FF_CACHE_FILE, { force: true });
+  await assert.rejects(calendar.week({ fetchImpl: down, now: NOW }), /tidak bisa diambil/);
+});
+
+t('tool get_calendar memakai mata uang simbol', async () => {
+  const r = await tools.call('get_calendar', { symbol: 'XAUUSDm' }, { defaultSource: () => 'mt5', calendar: async () => ({ events: FAKE, at: NOW }) });
+  assert.ok(r.text.includes('· USD ·') && !r.text.includes('Retail Sales'));
+});
+
 t('MCP stdio: initialize + tools/list', () => new Promise((resolve, reject) => {
   const p = spawn(process.execPath, [path.join(__dirname, '..', 'bot', 'desk-mcp.js')]);
   let buf = '';
@@ -159,7 +229,7 @@ t('MCP stdio: initialize + tools/list', () => new Promise((resolve, reject) => {
       try {
         assert.strictEqual(got[1].result.serverInfo.name, 'denslab');
         const names = got[2].result.tools.map(x => x.name);
-        assert.ok(names.includes('get_chart') && names.includes('propose_order'));
+        assert.ok(names.includes('get_chart') && names.includes('propose_order') && names.includes('get_calendar'));
         assert.ok(!names.some(x => /confirm/.test(x)), 'tidak ada tool konfirmasi order');
         resolve();
       } catch (e) { reject(e); }

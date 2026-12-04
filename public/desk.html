@@ -39,6 +39,9 @@
   .seg { display:inline-flex; gap:2px; background:var(--s2); border-radius:var(--r); padding:3px; height:var(--ctl); align-items:center; }
   .seg button { background:transparent; height:26px; padding:0 var(--sp3); border-radius:var(--r-in); color:var(--muted); }
   .seg button.on { background:var(--seg-on); color:var(--text); font-weight:600; }
+  #emaSeg button { display:inline-flex; align-items:center; gap:6px; }
+  #emaSeg .sw { width:12px; height:3px; border-radius:2px; opacity:.35; }
+  #emaSeg button.on .sw { opacity:1; }
   .live { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--muted); margin-right:var(--sp2); }
   .live.ok { background:var(--up); } .live.bad { background:var(--down); } .live.w { background:var(--warn); }
 
@@ -83,6 +86,10 @@
   #overlay { position:absolute; left:0; top:0; z-index:3; pointer-events:none; }
   #overlay.drawing { pointer-events:auto; cursor:crosshair; }
   #overlay.erasing { pointer-events:auto; cursor:not-allowed; }
+  /* Countdown close candle timeframe aktif, di sebelah toggle EMA. */
+  #countdown { display:inline-flex; align-items:center; gap:6px; height:var(--ctl); padding:0 var(--sp3); background:var(--s2); border-radius:var(--r); font-size:12px; white-space:nowrap; }
+  #countdown[hidden] { display:none; }
+  #countdown b { min-width:5ch; font-variant-numeric:tabular-nums; }
   #legend { position:absolute; left:var(--sp4); top:var(--sp3); z-index:4; font-size:12px; pointer-events:none; }
   #hint { position:absolute; left:50%; bottom:calc(var(--sp5) + var(--sp4)); transform:translateX(-50%); z-index:6; display:none; padding:var(--sp1) var(--sp3); border-radius:var(--r); background:var(--s3); color:var(--text); font-size:12px; pointer-events:none; }
   #hint.show { display:block; }
@@ -98,6 +105,17 @@
   #dockTabs .cnt[hidden] { display:none; }
   #dockBody { flex:1; overflow:auto; padding:var(--sp2) var(--sp4) var(--sp4); }
   #dock.min #dockBody { display:none; }
+  #dockMin { margin-left:auto; width:var(--ctl); height:var(--ctl) !important; padding:0 !important; justify-content:center; border-radius:var(--r-in) !important; }
+  #dockMin:hover, #chatMin:hover, #chatRail:hover { background:var(--s2) !important; color:var(--text) !important; }
+  #dockMin svg, #chatMin svg { transition:transform .15s; }
+  #dock.min #dockMin svg { transform:rotate(180deg); }
+  /* Chat diciutkan: kolom kanan jadi strip tipis berisi tombol buka. */
+  #app.chat-min { --chat:44px; }
+  #chatRail { display:none; flex:1; flex-direction:column; align-items:center; gap:var(--sp3); padding:var(--sp3) 0; background:transparent; color:var(--muted); border-radius:0; height:auto; }
+  #chatRail .lbl { writing-mode:vertical-rl; font-weight:600; letter-spacing:.02em; }
+  #chatRail .live { margin:0; }
+  #app.chat-min #chatRail { display:flex; }
+  #app.chat-min #chatHead, #app.chat-min #msgs, #app.chat-min #composer { display:none; }
   #dock h4 { margin:var(--sp3) 0 var(--sp2); font-size:13px; }
   table.log { width:100%; border-collapse:collapse; font-size:12px; }
   table.log th { text-align:left; color:var(--muted); font-weight:500; padding:var(--sp2) var(--sp3); position:sticky; top:0; background:var(--s1); white-space:nowrap; }
@@ -154,6 +172,11 @@
     #rail { flex-direction:row; overflow-x:auto; padding:var(--sp2) var(--sp3); }
     #rail .sep { width:1px; height:24px; margin:0 var(--sp2); } #rail .grow { display:none; }
     #chat { height:80vh; }
+    #app.chat-min #chat { height:auto; }
+    #chatRail { flex-direction:row; justify-content:center; height:44px; }
+    #chatRail .lbl { writing-mode:horizontal-tb; }
+    #chatRail svg { transform:rotate(90deg); }
+    #chatMin svg { transform:rotate(90deg); }
     #toasts { right:var(--sp4); }
   }
 </style>
@@ -179,7 +202,8 @@
     <div class="seg" id="tfs"></div>
     <span id="symPrice" class="num">-</span><span id="symChg" class="num"></span>
     <span class="tb-spacer"></span>
-    <button id="toggleEma" title="Tampilkan/sembunyikan EMA 20/50/200">EMA</button>
+    <div class="seg" id="emaSeg" role="group" aria-label="EMA di chart"></div>
+    <span id="countdown" class="num" title="Sisa waktu sampai candle timeframe ini close" hidden><span class="muted" id="cdTf"></span> <b id="cdTxt"></b></span>
   </div>
 
   <nav id="rail" aria-label="Tools gambar">
@@ -218,7 +242,7 @@
       <button data-t="auto">Auto<span class="cnt chip" id="cntAuto" hidden></span></button>
       <button data-t="journal">Journal</button>
       <button data-t="runs">Runs</button>
-      <button id="dockMin" style="margin-left:auto" title="Kecilkan panel" aria-label="Kecilkan panel">▾</button>
+      <button id="dockMin" title="Kecilkan panel" aria-label="Kecilkan panel" aria-expanded="true"><svg class="i" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
     </div>
     <div id="dockBody"></div>
   </section>
@@ -228,11 +252,13 @@
       <select id="threadSel" aria-label="Thread analisa"></select>
       <button id="newThread" title="Thread baru" aria-label="Thread baru"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
       <button id="delThread" title="Hapus thread ini" aria-label="Hapus thread"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+      <button id="chatMin" title="Kecilkan chat" aria-label="Kecilkan chat" aria-expanded="true"><svg class="i" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
+    <button id="chatRail" title="Buka chat Hana" aria-label="Buka chat Hana"><svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span class="live ok" id="chatDot"></span><span class="lbl">Hana</span></button>
     <div id="msgs"></div>
     <div id="composer">
       <div class="box">
-        <textarea id="input" rows="2" placeholder="Tanya soal chart… (Enter kirim, Shift+Enter baris baru)"></textarea>
+        <textarea id="input" rows="2" placeholder="Tanya Hana soal chart… (Enter kirim, Shift+Enter baris baru)"></textarea>
         <div class="row">
           <select id="modelSel" aria-label="Model"><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option></select>
           <span class="chip" id="ctxChip">-</span>
@@ -245,7 +271,7 @@
   <div id="status">
     <span><span class="live" id="stBybit"></span>Bybit</span>
     <span><span class="live" id="stMt5"></span><span id="stMt5Txt">MT5</span></span>
-    <span><span class="live ok" id="stAgent"></span><span id="stAgentTxt">Agent siap</span></span>
+    <span><span class="live ok" id="stAgent"></span><span id="stAgentTxt">Hana siap</span></span>
     <span><span class="live" id="stAuto"></span><span id="stAutoTxt">Auto mati</span></span>
     <span id="acct" class="num"></span>
     <span class="r" title="Alat bantu analisa, bukan nasihat keuangan. Order hanya terkirim setelah kamu klik Konfirmasi.">Bukan nasihat keuangan · order butuh Konfirmasi</span>

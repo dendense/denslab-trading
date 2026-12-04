@@ -11,7 +11,7 @@
   <img alt="version v0.1.0" src="https://img.shields.io/badge/version-v0.1.0-3b82f6">
   <img alt="Node.js 18+" src="https://img.shields.io/badge/node-%E2%89%A518-2ebd85?logo=nodedotjs&logoColor=white">
   <img alt="0 dependencies" src="https://img.shields.io/badge/dependencies-0-2ebd85">
-  <img alt="70 tests passing" src="https://img.shields.io/badge/tests-70%20lulus-2ebd85">
+  <img alt="76 tests passing" src="https://img.shields.io/badge/tests-76%20lulus-2ebd85">
   <img alt="Claude Code agent" src="https://img.shields.io/badge/agent-Claude%20Code-D97757?logo=anthropic&logoColor=white">
   <img alt="MetaTrader 5 MCP" src="https://img.shields.io/badge/MetaTrader%205-MCP-0b5394">
   <img alt="data Bybit and MT5" src="https://img.shields.io/badge/data-Bybit%20%C2%B7%20MT5-f0b90b">
@@ -42,7 +42,7 @@ Membaca chart lewat screenshot membakar token, dan AI tetap menebak angka dari p
 ## Isi
 
 - **Dashboard analisa** (`/`): candlestick live Bybit dengan EMA 20/50/200, VWAP, support/resistance, statistik 24 jam + funding, bias teknikal -6..+6 dengan alasan per poin, overlay **BBMA OA** (Extreme, MHV, re-entry, cek multi-timeframe), rencana level, dan pembatas sesi Tokyo/London/New York (WIB).
-- **Desk + agent Claude** (`/desk`): tab chart, chat agent lewat `claude -p` (langganan Claude, tanpa API key), dan 15 tools yang memberi agent **angka** (OHLCV ringkas, indikator, struktur HH/LH/HL/LL), bukan gambar. Plan, zona, panah, dan label digambar langsung di chart.
+- **Desk + agent Hana** (`/desk`): tab chart, chat dengan **Hana**, trader profesional (fundamental, fisikal, teknikal) yang personanya diatur di [`agent/SOUL.md`](agent/SOUL.md) dan hanya memproses topik trading. Sebelum memberi entry model, Hana membaca kalender ForexFactory dan berita bisnis. Berjalan lewat `claude -p` (akun Claude milikmu), dengan 16 tools yang memberi agent **angka** (OHLCV ringkas, indikator, struktur HH/LH/HL/LL), bukan gambar. Plan, zona, panah, dan label digambar langsung di chart.
 - **MetaTrader 5 lewat MCP bawaan**: chart broker (mis. `XAUUSDm`, `USTECm`), saldo/equity/margin, posisi, dan pemilih akun dari riwayat login terminal. Hanya 22 tool MT5 read-only yang diizinkan.
 - **Order dengan rem**: proposal order wajib SL, kedaluwarsa 15 menit, dicek `trade_check_*` (fail-closed), dan baru terkirim setelah kamu klik Konfirmasi.
 - **Auto trading khusus demo**: plan yang ditandai "Ikut" dieksekusi saat harga masuk zona, dengan lot dari risiko %, maks posisi, dan batas rugi harian. Jeda otomatis di akun real.
@@ -102,7 +102,7 @@ Pengaturan manual, izin trading, dan troubleshooting ada di [docs/DESK.md](docs/
 npm test
 ```
 
-Isinya 70 tes: paper trading, risiko/tier, Desk (validasi, tools, MCP stdio, argumen agent), auto trading demo, dan wizard setup.
+Isinya 76 tes: paper trading, risiko/tier, Desk (validasi, tools, MCP stdio, argumen agent), auto trading demo, dan wizard setup.
 
 ---
 
@@ -138,7 +138,7 @@ Panduan lengkap (setup, tools agent, akun MT5, auto trading demo, API, troublesh
 flowchart LR
   U["Kamu di /desk"] -->|pesan + chart aktif| S["server.js"]
   S -->|"claude -p (langganan)"| A["Agent Claude"]
-  A -->|"MCP stdio: 15 tools"| T["tools Denslab"]
+  A -->|"MCP stdio: 16 tools"| T["tools Denslab"]
   T --> S
   A -.->|WebSearch| N["Berita"]
   S -->|REST publik| B[("Bybit")]
@@ -154,7 +154,7 @@ flowchart LR
 | **MetaTrader 5** | MCP bawaan terminal (`127.0.0.1:22346`, Bearer `MT5_MCP_TOKEN`). Dari 104 tool MT5, server hanya mengizinkan 22 yang read-only; tool file, web, chart, service, dan trade tidak pernah dipanggil untuk agent |
 | **Order ke akun real** | Tidak pernah otomatis. Proposal wajib SL, kedaluwarsa 15 menit, dicek `trade_check_*` (fail-closed), dan dikirim setelah kamu klik Konfirmasi |
 
-Kode: `lib/desk-tools.js` (tools), `bot/desk-mcp.js` (MCP stdio), `lib/agent.js` (runner), `lib/mt5.js` (MT5).
+Kode: `agent/SOUL.md` (persona Hana), `lib/desk-tools.js` (tools), `lib/calendar.js` (ForexFactory), `bot/desk-mcp.js` (MCP stdio), `lib/agent.js` (runner + aturan tetap), `lib/mt5.js` (MT5).
 
 ### Akun MT5 dan auto trading demo
 
@@ -261,7 +261,8 @@ lib/
   xsection.js        Riset faktor cross-sectional (ide dari HKUDS/Vibe-Trading)
   desk.js            Penyimpanan Desk: plan, gambar, alert, journal, proposal, thread, run
   desk-tools.js      Tools agent (data chart sebagai teks) + handler
-  agent.js           Runner agent `claude -p` (stream-json → SSE)
+  agent.js           Runner agent Hana `claude -p` (SOUL.md + aturan tetap, stream-json → SSE)
+  calendar.js        Kalender ekonomi ForexFactory (feed resmi, cache 30 menit)
   mt5.js             Client MCP MT5: whitelist read-only, candle/quote/akun/posisi, kirim order
   mt5-accounts.js    Daftar akun dari riwayat login MT5 + ganti akun (restart terminal)
   autotrade.js       Auto trading khusus demo: eksekusi plan MT5
@@ -279,11 +280,18 @@ bot/
   research.js        CLI riset walk-forward
   xs-research.js     CLI riset faktor cross-sectional
   fetch-history.js   Unduh data historis ke data/cache/hist
+agent/
+  SOUL.md            Persona, lingkup, dan cara kerja Hana (agent Desk)
 test/
   paper.test.js      Tes mesin paper trading
   risk.test.js       Tes risiko, tier, simulasi, backtest
-  desk.test.js       Tes Desk: validasi, tools, MCP stdio, argumen agent
+  desk.test.js       Tes Desk: validasi, tools, MCP stdio, argumen agent, soul Hana, kalender
   autotrade.test.js  Tes auto trading demo (akun real tidak pernah mengirim order)
+  setup.test.js      Tes wizard setup: tulis .env (izin 600), probe MCP MT5
+scripts/
+  setup.js           Wizard `npm run setup`: Node, login Claude, token MCP MT5
+  launchagent.sh     Server sebagai LaunchAgent macOS
+  readme-assets.js   Gambar README
 data/                Data lokal: paper, bot, desk, agent (tidak masuk git)
 docs/                HANDOFF, DECISIONS, DESK (panduan Desk), riset UI/UX
 ```
