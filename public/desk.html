@@ -58,6 +58,8 @@
   #ctabs { display:flex; gap:2px; }
   .ctab { height:38px; padding:0 var(--sp2) 0 var(--sp4); border-radius:10px 10px 0 0; background:transparent; color:var(--muted); }
   .ctab.on { background:var(--s1); color:var(--text); font-weight:600; }
+  .ctab.dragging { opacity:.4; }
+  .ctab.drop-before { box-shadow:inset 2px 0 0 var(--accent); } .ctab.drop-after { box-shadow:inset -2px 0 0 var(--accent); }
   .ctab .x { opacity:.5; padding:0 var(--sp1); border-radius:4px; line-height:1; } .ctab .x:hover { opacity:1; background:var(--s3); }
   #addTab { width:34px; padding:0; justify-content:center; background:transparent; color:var(--muted); margin-bottom:3px; }
   #tabSearch { width:160px; display:none; margin-bottom:3px; } #tabSearch.show { display:inline-block; }
@@ -162,6 +164,40 @@
   #sendBtn.stop { background:var(--down); }
 
   #toasts { position:fixed; right:calc(var(--chat) + var(--sp5)); bottom:48px; display:flex; flex-direction:column; gap:var(--sp2); z-index:50; max-width:380px; }
+  /* Modal statistik akun */
+  #statsDlg { width:min(640px, calc(100vw - 32px)); padding:0; border:0; border-radius:12px; background:var(--s1); color:var(--text); box-shadow:0 24px 60px rgba(0,0,0,.45); }
+  #statsDlg::backdrop { background:rgba(0,0,0,.5); }
+  #statsDlg .dlg-head { display:flex; align-items:center; gap:var(--sp3); padding:var(--sp4) var(--sp5); border-bottom:1px solid var(--line); }
+  #statsDlg h3 { margin:0; font-size:15px; }
+  #statsDlg #statsClose { margin-left:auto; width:var(--ctl); padding:0; justify-content:center; background:transparent; color:var(--muted); }
+  #statsDlg #statsClose:hover { background:var(--s2); color:var(--text); }
+  #statsBody { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:var(--sp3); padding:var(--sp5); }
+  #statsBody .card { background:var(--s2); border-radius:var(--r); padding:var(--sp4); display:flex; flex-direction:column; gap:var(--sp2); min-width:0; }
+  #statsBody .card .k { font-size:12px; color:var(--muted); }
+  #statsBody .card .v { font-size:24px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #statsBody .card .s { font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; line-height:1.5; }
+  #statsBody .card .s b { color:var(--text); font-weight:600; }
+  #statsBody .bar { height:6px; border-radius:3px; background:var(--down); overflow:hidden; }
+  #statsBody .bar i { display:block; height:100%; background:var(--up); }
+  #statsBody .msg { grid-column:1 / -1; color:var(--muted); padding:var(--sp4) 0; }
+  #statsBody .seg { height:28px; align-self:flex-start; }
+  #statsBody .seg button { height:22px; font-size:12px; padding:0 var(--sp2); }
+  #statsDlg .dlg-foot { margin:0; padding:0 var(--sp5) var(--sp5); font-size:12px; line-height:1.5; }
+  @media (max-width: 640px) { #statsBody { grid-template-columns:minmax(0,1fr); } }
+  /* Konfirmasi close posisi */
+  #closeDlg { width:min(440px, calc(100vw - 32px)); padding:0; border:0; border-radius:12px; background:var(--s1); color:var(--text); box-shadow:0 24px 60px rgba(0,0,0,.45); }
+  #closeDlg::backdrop { background:rgba(0,0,0,.5); }
+  #closeDlg .dlg-head { padding:var(--sp4) var(--sp5); border-bottom:1px solid var(--line); }
+  #closeDlg h3 { margin:0; font-size:15px; }
+  #closeDlg .dlg-body { padding:var(--sp4) var(--sp5); font-size:13px; line-height:1.5; }
+  #closeDlg .dlg-body p { margin:0 0 var(--sp3); }
+  #closeDlg #closeWhat { font-weight:600; }
+  #closeDlg .chk { display:flex; gap:var(--sp2); align-items:center; color:var(--muted); cursor:pointer; }
+  #closeDlg .dlg-actions { display:flex; justify-content:flex-end; gap:var(--sp2); padding:0 var(--sp5) var(--sp5); }
+  button.danger { background:var(--down); color:#fff; font-weight:600; }
+  button.xclose { height:24px; padding:0 var(--sp2); font-size:12px; background:transparent; color:var(--down); box-shadow:inset 0 0 0 1px var(--down); }
+  button.xclose:hover { background:var(--down); color:#fff; }
+  button.xclose:disabled { opacity:.5; cursor:wait; }
   .toast { background:var(--s3); padding:var(--sp3) var(--sp4); border-radius:var(--r); border-left:4px solid var(--muted); font-size:13px; }
   .toast.pos { border-left-color:var(--up); } .toast.neg { border-left-color:var(--down); } .toast.w { border-left-color:var(--warn); }
 
@@ -193,6 +229,7 @@
     <div class="tabs-right">
       <span id="acctType" class="chip" hidden></span>
       <select id="acctSel" title="Akun MetaTrader 5 (dari riwayat login terminal). Ganti akun akan me-restart MT5." aria-label="Akun MT5"></select>
+      <button id="statsBtn" title="Statistik akun: balance, PnL harian, winrate" aria-label="Statistik akun"><svg class="i" viewBox="0 0 24 24"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/></svg></button>
       <button id="themeBtn" title="Ganti tema" aria-label="Ganti tema"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button>
     </div>
   </div>
@@ -277,6 +314,27 @@
     <span class="r" title="Alat bantu analisa, bukan nasihat keuangan. Order hanya terkirim setelah kamu klik Konfirmasi.">Bukan nasihat keuangan · order butuh Konfirmasi</span>
   </div>
 </div>
+<dialog id="statsDlg" aria-labelledby="statsTitle">
+  <div class="dlg-head">
+    <h3 id="statsTitle">Statistik akun MT5</h3>
+    <span id="statsAcct" class="chip"></span>
+    <button id="statsClose" title="Tutup (Esc)" aria-label="Tutup"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div id="statsBody"></div>
+  <p class="muted dlg-foot">PnL harian dihitung dari posisi yang ditutup sejak 00:00 WIB, ditambah floating posisi terbuka. Winrate = posisi profit dibagi semua posisi tertutup pada periode yang dipilih. Data dari riwayat MT5 akun aktif.</p>
+</dialog>
+<dialog id="closeDlg" aria-labelledby="closeTitle">
+  <div class="dlg-head"><h3 id="closeTitle">Close posisi?</h3></div>
+  <div class="dlg-body">
+    <p id="closeWhat" class="num"></p>
+    <p id="closeWarn"></p>
+    <label class="chk"><input type="checkbox" id="closeSkip"> Jangan tanya lagi (close langsung setelah klik)</label>
+  </div>
+  <div class="dlg-actions">
+    <button id="closeCancel">Batal</button>
+    <button id="closeOk" class="danger">Close posisi</button>
+  </div>
+</dialog>
 <div id="toasts"></div>
 <script src="/vendor/lightweight-charts.js"></script>
 <script src="/desk.js"></script>

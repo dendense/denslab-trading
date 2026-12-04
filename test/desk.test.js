@@ -14,6 +14,7 @@ const desk = require('../lib/desk');
 const tools = require('../lib/desk-tools');
 const agent = require('../lib/agent');
 const calendar = require('../lib/calendar');
+const stats = require('../lib/stats');
 
 let n = 0;
 const tests = [];
@@ -241,6 +242,40 @@ t('MCP stdio: initialize + tools/list', () => new Promise((resolve, reject) => {
   w({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
   setTimeout(() => { p.kill(); reject(new Error('timeout MCP')); }, 5000);
 }));
+
+t('stats: PnL hari ini memakai hari WIB dan waktu server MT5, winrate per periode', () => {
+  const now = Date.parse('2026-12-04T15:00:00Z'); // 22:00 WIB, hari WIB mulai 2026-12-03T17:00Z
+  const off = 2 * 3600; // server UTC+2
+  const rows = [
+    { symbol: 'XAUUSDm', type: 'sell', close_time: '2026-12-04T10:00:00', profit: 50 },   // 08:00Z: hari ini
+    { symbol: 'XAUUSDm', type: 'buy', close_time: '2026-12-03T19:30:00', profit: -20 },   // 17:30Z: hari ini (00:30 WIB)
+    { symbol: 'XAUUSDm', type: 'buy', close_time: '2026-12-03T18:30:00', profit: 30 },    // 16:30Z: kemarin (23:30 WIB)
+    { symbol: 'USTECm', type: 'buy', close_time: '2026-11-20T10:00:00', profit: 0 },      // 14 hari lalu, impas
+    { symbol: 'USTECm', type: 'sell', close_time: '2026-10-01T10:00:00', profit: 99 },    // di luar 30 hari
+    { symbol: 'X', close_time: '', profit: 5 },                                           // tanpa waktu close: diabaikan
+  ];
+  const r = stats.summarize(rows, { now, offsetSec: off, days: 30 });
+  assert.deepStrictEqual([r.today.trades, r.today.wins, r.today.losses, r.today.pnl], [2, 1, 1, 30]);
+  assert.strictEqual(r.today.since, Date.parse('2026-12-03T17:00:00Z'));
+  assert.deepStrictEqual([r.period.trades, r.period.wins, r.period.losses, r.period.winrate, r.period.pnl], [4, 2, 1, 50, 60]);
+  assert.strictEqual(r.period.profitFactor, 4);
+  assert.strictEqual(stats.summarize(rows, { now, offsetSec: off, days: 7 }).period.trades, 3);
+});
+
+t('close posisi: hanya ticket angka, tool close di whitelist eksekusi, callTrade tidak diekspor', async () => {
+  const mt5 = require('../lib/mt5');
+  for (const bad of ['', 'abc', '0', '-5', '12 34', '1'.repeat(21)]) await assert.rejects(mt5.closePosition(bad, 'XAUUSDm'), /tidak valid/);
+  assert.ok(mt5.ORDER_TOOLS.has('trade_close_single_position'));
+  assert.ok(!mt5.ORDER_TOOLS.has('trade_close_by_position') && !mt5.ORDER_TOOLS.has('trade_delete_order'));
+  assert.strictEqual(mt5.callTrade, undefined);
+});
+
+t('stats: tanpa trade winrate null, tanpa rugi profit factor null', () => {
+  const r = stats.summarize([], { now: Date.now() });
+  assert.strictEqual(r.period.winrate, null);
+  assert.strictEqual(r.today.pnl, 0);
+  assert.strictEqual(stats.tally([{ profit: 5 }]).profitFactor, null);
+});
 
 (async () => {
   for (const [name, fn] of tests) {

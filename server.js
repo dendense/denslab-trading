@@ -16,6 +16,7 @@ const agent = require('./lib/agent');
 const mt5 = require('./lib/mt5');
 const mt5Accounts = require('./lib/mt5-accounts');
 const autotrade = require('./lib/autotrade');
+const stats = require('./lib/stats');
 
 const PORT = Number(process.env.PORT) || 4817;
 const BYBIT = process.env.BYBIT_BASE_URL || 'https://api.bybit.com';
@@ -401,6 +402,37 @@ async function handleMt5(req, res, u) {
     if (!st.connected) return send(res, 503, { error: st.error });
     const [account, pos] = await Promise.all([mt5.account(), mt5.positions()]);
     return send(res, 200, { account, ...pos });
+  }
+  if (u.pathname === '/api/mt5/close') {
+    // Close posisi dari tombol di tab Trade. Hanya POST dari halaman panel ini sendiri (Origin sama
+    // dengan Host), bukan dari agent atau situs lain. Hasilnya dicatat ke journal.
+    if (req.method !== 'POST') return send(res, 405, { error: 'method tidak didukung' });
+    let sameOrigin = false;
+    try { sameOrigin = new URL(req.headers.origin).host === req.headers.host; } catch (e) { sameOrigin = false; }
+    if (!sameOrigin) return send(res, 403, { error: 'close posisi hanya dari panel' });
+    const body = await readJson(req);
+    const st = await mt5.status();
+    if (!st.connected) return send(res, 503, { error: st.error || 'MT5 tidak terhubung' });
+    try {
+      const r = await mt5.closePosition(body.ticket, body.symbol);
+      const p = r.position, db = desk.load();
+      desk.addJournal(db, { symbol: p.symbol, by: 'user', text: `Close posisi #${body.ticket} ${String(p.action || p.type || '').toUpperCase()} ${p.volume} lot ${p.symbol} dari panel (profit saat klik ${p.profit}). Respons MT5: ${r.result.slice(0, 300)}` });
+      desk.save(db);
+      return send(res, 200, { ok: true, ticket: String(body.ticket), symbol: p.symbol, result: r.result });
+    } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+  if (u.pathname === '/api/mt5/stats') {
+    // Modal Statistik: balance, PnL hari ini (WIB), dan winrate N hari dari riwayat posisi MT5.
+    const st = await mt5.status();
+    if (!st.connected) return send(res, 503, { error: st.error || 'MT5 tidak terhubung' });
+    const days = Math.min(365, Math.max(1, parseInt(u.searchParams.get('days'), 10) || 30));
+    const now = Date.now(), off = await mt5.serverOffset();
+    const [account, pos, hist] = await Promise.all([
+      mt5.account(), mt5.positions(),
+      mt5.historyPositions(now - (days + 2) * 86400e3 + off * 1000, now + 86400e3 + off * 1000),
+    ]);
+    const floating = pos.positions.reduce((a, p) => a + (Number(p.profit) || 0), 0);
+    return send(res, 200, { account, floating: Math.round(floating * 100) / 100, openPositions: pos.positions.length, ...stats.summarize(hist, { now, offsetSec: off, days }), at: now });
   }
   if (u.pathname === '/api/mt5/tools') {
     const st = await mt5.status();

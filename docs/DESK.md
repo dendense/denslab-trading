@@ -141,6 +141,13 @@ Tool kirim order (`trade_send_market_order`, `trade_send_pending_order`) hanya d
 Kedua jalur selalu menjalankan `trade_check_*` lebih dulu. Prinsipnya **fail-closed**: order hanya dikirim bila cek
 menjawab `"ok": true`.
 
+Tool `trade_close_single_position` hanya dipanggil oleh tombol **Close** di tab Trade (`POST /api/mt5/close`):
+- Sebelum close muncul peringatan dengan detail posisi, profit saat ini, dan tanda bila akun REAL. Centang
+  "Jangan tanya lagi" untuk melewati peringatan berikutnya. Mengaktifkannya lagi lewat tombol di bawah tabel posisi.
+- Server hanya menerima POST dari halaman panel itu sendiri (Origin sama dengan Host), lalu mencocokkan ticket dan
+  simbol dengan posisi yang masih terbuka sebelum mengirim close.
+- Setiap close dicatat ke Journal. Agent tidak punya tool untuk menutup posisi.
+
 Waktu candle MT5 memakai zona waktu server trade. Selisihnya ke UTC dibaca dari `get_time_information`.
 
 ### Pilih akun (D-16)
@@ -193,6 +200,8 @@ Kode: `lib/autotrade.js` (fungsi murni `decide()` dan `sizeLots()`, plus `tick()
 | `GET /api/mt5/status` | Status koneksi MCP MT5 |
 | `GET /api/mt5/tools` | Daftar tool MCP MT5 (untuk inspeksi) |
 | `GET /api/mt5/account` | Akun + posisi + order |
+| `POST /api/mt5/close` | Close satu posisi (`ticket`, `symbol`); hanya dari panel, dicatat ke Journal |
+| `GET /api/mt5/stats?days=30` | Modal Statistik: balance, PnL hari ini (WIB, realized + floating), winrate N hari dari riwayat posisi (`lib/stats.js`) |
 | `GET /api/mt5/accounts` | Daftar akun dari riwayat login + akun aktif |
 | `POST /api/mt5/switch` | Ganti akun (`login`, `server`) |
 | `GET /api/auto` · `POST /api/auto` | Status/log auto trading; ubah `enabled`, `riskPct`, `maxPositions`, `maxDailyLossPct` |
