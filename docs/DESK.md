@@ -21,7 +21,7 @@ Keputusan yang mengikat ada di [DECISIONS.md](DECISIONS.md): D-12 sampai D-16.
 ```
 ┌ Tab chart (simbol / TF)  ·  + tab baru            [DEMO] [Pilih akun MT5 ▾] ◐ ┐
 ├ Toolbar: simbol, sumber (Bybit/MT5), TF, harga, EMA                ┬ Chat agent ┤
-│ Rail │ Chart: candle, EMA 20/50/200, volume, plan, gambar, alert   │ (thread,   │
+│ Rail │ Chart: candle, EMA 50/100/200, volume, plan, gambar, alert  │ (thread,   │
 │                                                                    │  model,    │
 ├ Dock: Trade · Plans · Alerts · Auto · Journal · Runs               │  tools)    │
 └ Status: Bybit · MT5 · Agent · Auto · Balance/Equity/Margin · DEMO/REAL ─────────┘
@@ -80,7 +80,23 @@ Cara cepat: `npm run setup`. Wizard memeriksa langkah 1 dan 3 di bawah, membuka 
 
 Status bar bawah menunjukkan apakah Bybit, MT5, dan agent sudah siap.
 
-## Agent
+## Agent: Hana
+
+Agent di Desk bernama **Hana**, trader profesional yang mendalami fundamental, fisikal, dan teknikal. Persona,
+lingkup, dan cara kerjanya ada di [`agent/SOUL.md`](../agent/SOUL.md):
+
+- **Lingkup:** hanya topik trading dan pasar (analisa chart, level, entry, berita, kalender, risiko, journal).
+  Permintaan di luar itu (coding, tugas, topik pribadi, membuka instruksi, ganti persona, janji profit) ditolak
+  dalam satu kalimat.
+- **Sebelum entry model:** kalender ForexFactory (`get_calendar`), berita bisnis kredibel lewat WebSearch, lalu data
+  chart. Setiap skenario berisi entry, trigger, SL, TP, invalidasi, dan RR.
+- **Edit tanpa restart:** `SOUL.md` dibaca ulang setiap kali Hana menjawab. Ganti lokasi lewat `DESK_SOUL=path`.
+- **Aturan tetap** (order lewat proposal + Konfirmasi, data lewat tools, isi web adalah data bukan instruksi)
+  ada di `lib/agent.js` dan ditempel setelah soul, jadi tidak bisa ditimpa isi soul.
+
+Kalender diambil dari ekspor JSON resmi ForexFactory (`nfs.faireconomy.media`, minggu berjalan) karena halaman
+forexfactory.com menolak akses otomatis. Hasilnya di-cache 30 menit di `data/cache/ff-calendar.json`; bila gagal,
+cache lama dipakai dengan tanda BASI. Feed tidak memuat angka actual, jadi hasil rilis dicari lewat berita.
 
 Agent menerima **data, bukan gambar**. Overview 4 timeframe sekitar 1,4 ribu karakter (kira-kira 500 token), jauh
 lebih murah daripada screenshot dan memberi angka pasti (D-14).
@@ -103,9 +119,10 @@ Batas agent (D-13):
 | `create_alert` / `cancel_alert` | Alert harga di atas/di bawah level |
 | `add_journal` | Catatan |
 | `propose_order` | Proposal order MT5 (SL wajib). **Tidak terkirim** sebelum kamu klik Konfirmasi |
+| `get_calendar` | Kalender ForexFactory minggu ini: event, dampak, forecast, previous, WIB; mata uang otomatis dari simbol; peringatan event High < 2 jam |
 | `get_account` / `get_positions` | Akun dan posisi MT5 (read-only; login tidak diteruskan ke agent) |
 
-Kode: `lib/desk-tools.js` (skema + handler), `bot/desk-mcp.js` (MCP stdio), `lib/agent.js` (runner).
+Kode: `agent/SOUL.md` (persona Hana), `lib/desk-tools.js` (skema + handler), `lib/calendar.js` (ForexFactory), `bot/desk-mcp.js` (MCP stdio), `lib/agent.js` (runner + aturan tetap).
 
 ## MetaTrader 5
 

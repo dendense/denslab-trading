@@ -74,8 +74,23 @@ const candles = chart.addCandlestickSeries({ upColor: '#2ebd85', downColor: '#f6
 const volume = chart.addHistogramSeries({ priceFormat: { type: 'volume' }, priceScaleId: 'vol', lastValueVisible: false, priceLineVisible: false });
 chart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.85, bottom: 0 } });
 const line = (color, w = 1) => chart.addLineSeries({ color, lineWidth: w, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
-const emas = [line('#58a6ff'), line('#e3b341'), line('#bc8cff', 2)];
-let emaOn = store.get('desk-ema', '1') === '1';
+// EMA chart: hanya 50/100/200, masing-masing bisa dimatikan. Status disimpan per EMA.
+const EMA = [['ema50', '50', '#e3b341', 1], ['ema100', '100', '#58a6ff', 1], ['ema200', '200', '#bc8cff', 2]];
+const emas = EMA.map(([, , c, w]) => line(c, w));
+// Bar kosong (whitespace) setelah candle terakhir supaya sumbu waktu juga menampilkan jam ke depan.
+// Disimpan di seri terpisah: seri candle tetap berakhir di bar terakhir. Langkahnya sama dengan
+// ekstrapolasi timeX/xTime (durasi TF), jadi posisi gambar di masa depan tidak bergeser.
+const FUTURE_BARS = 120;
+const future = chart.addLineSeries({ priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+function setFuture(last, tf) {
+  if (!last) { future.setData([]); return; }
+  future.setData(Array.from({ length: FUTURE_BARS }, (_, i) => ({ time: last.time + (i + 1) * tf })));
+}
+const emaOn = (() => {
+  const all = store.get('desk-ema', '1') !== '0'; // nilai lama: satu tombol untuk semua EMA
+  try { const j = JSON.parse(store.get('desk-ema2', 'null')); if (j) return EMA.map(([k]) => j[k] !== false); } catch (e) { /* abaikan */ }
+  return EMA.map(() => all);
+})();
 
 let data = null, deskData = null, priceLines = [];
 function applyTheme(t) {
@@ -109,7 +124,7 @@ let loadSeq = 0;
 async function loadChart(fit) {
   const t = cur(), seq = ++loadSeq, isMt5 = srcOf(t.symbol) === 'mt5';
   if (isMt5 && !mt5State.connected) {
-    data = null; candles.setData([]); volume.setData([]); emas.forEach(s => s.setData([]));
+    data = null; candles.setData([]); volume.setData([]); emas.forEach(s => s.setData([])); setFuture(null);
     chartMsg(`${t.symbol} adalah simbol MT5. ${mt5State.error || 'MT5 tidak terhubung'}.`);
     renderLines(); return;
   }
@@ -120,8 +135,9 @@ async function loadChart(fit) {
     candles.setData(d.candles);
     volume.setData(d.candles.map(c => ({ time: c.time, value: c.volume, color: c.close >= c.open ? 'rgba(46,189,133,.35)' : 'rgba(246,70,93,.35)' })));
     const s = d.analysis.series;
-    [s.ema20, s.ema50, s.ema200].forEach((x, i) => { emas[i].setData(x); emas[i].applyOptions({ visible: emaOn }); });
-    if (fit) chart.timeScale().setVisibleLogicalRange({ from: d.candles.length - 150, to: d.candles.length + 12 });
+    EMA.forEach(([k], i) => { emas[i].setData(s[k] || []); emas[i].applyOptions({ visible: emaOn[i] }); });
+    setFuture(d.candles[d.candles.length - 1], TF_SEC[t.interval] || 3600);
+    if (fit) chart.timeScale().setVisibleLogicalRange({ from: d.candles.length - 150, to: d.candles.length + 30 });
     const last = d.candles[d.candles.length - 1];
     showLegend(last);
     const p = $('symPrice'); p.textContent = fmt(last.close);
@@ -297,6 +313,28 @@ function paintOverlay() {
 }
 chart.timeScale().subscribeVisibleLogicalRangeChange(drawOverlay);
 new ResizeObserver(drawOverlay).observe($('chartWrap'));
+
+// ===== Countdown close candle (di toolbar, sebelah toggle EMA) =====
+// Sisa waktu bar berjalan = waktu buka bar terakhir + durasi TF - sekarang. Bila sudah lewat lebih dari
+// satu menit (pasar tutup, akhir pekan, data tertunda), countdown disembunyikan.
+function countdownText(sec) {
+  const p = n => String(n).padStart(2, '0');
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  if (d) return `${d} hari ${p(h)}:${p(m)}`;
+  return h ? `${p(h)}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`;
+}
+function tickCountdown() {
+  const box = $('countdown');
+  const last = data && data.candles.length ? data.candles[data.candles.length - 1] : null;
+  const tf = TF_SEC[cur().interval];
+  const left = last && tf ? Math.round(last.time + tf - Date.now() / 1000) : null;
+  if (left == null || left < -60) { box.hidden = true; return; }
+  box.hidden = false;
+  $('cdTf').textContent = `${TF_NAME[cur().interval] || cur().interval} close`;
+  $('cdTxt').textContent = countdownText(Math.max(0, left));
+  $('cdTxt').className = last.close >= last.open ? 'pos' : 'neg';
+}
+setInterval(tickCountdown, 250);
 // Skala harga bisa berubah tanpa event range (auto-scale); cek ringan tiap 250 ms.
 let lastScaleKey = '';
 setInterval(() => { if (!data) return; const k = candles.priceToCoordinate(data.candles[data.candles.length - 1].close) + '|' + chart.paneSize().height; if (k !== lastScaleKey) { lastScaleKey = k; drawOverlay(); } }, 250);
@@ -464,7 +502,6 @@ function renderTabs() {
   $('srcChip').textContent = src === 'mt5' ? 'MT5' : 'Bybit'; $('srcChip').className = 'chip ' + (src === 'mt5' ? 'w' : '');
   [...$('tfs').children].forEach(b => b.classList.toggle('on', b.dataset.v === t.interval));
   $('ctxChip').textContent = `${t.symbol} · ${TF_NAME[t.interval] || t.interval}`;
-  $('toggleEma').classList.toggle('primary', emaOn);
 }
 function switchTab(i) { active = i; saveTabs(); renderTabs(); $('symPrice').textContent = '-'; $('symChg').textContent = ''; loadChart(true); }
 TFS.forEach(([v, label]) => { const b = el('button', label); b.dataset.v = v; b.onclick = () => { cur().interval = v; saveTabs(); renderTabs(); loadChart(true); }; $('tfs').append(b); });
@@ -478,7 +515,17 @@ $('tabSearch').onkeydown = e => {
   tabs.push({ symbol: s, interval: cur().interval }); e.target.value = ''; e.target.classList.remove('show');
   switchTab(tabs.length - 1);
 };
-$('toggleEma').onclick = () => { emaOn = !emaOn; store.set('desk-ema', emaOn ? '1' : '0'); emas.forEach(s => s.applyOptions({ visible: emaOn })); renderTabs(); };
+EMA.forEach(([k, label, color], i) => {
+  const b = el('button'); const sw = el('span', null, 'sw'); sw.style.background = color;
+  b.append(sw, document.createTextNode('EMA ' + label));
+  b.title = `Tampilkan/sembunyikan EMA ${label}`;
+  const paint = () => { b.classList.toggle('on', emaOn[i]); b.setAttribute('aria-pressed', String(emaOn[i])); };
+  b.onclick = () => {
+    emaOn[i] = !emaOn[i]; emas[i].applyOptions({ visible: emaOn[i] }); paint();
+    store.set('desk-ema2', JSON.stringify(Object.fromEntries(EMA.map(([kk], j) => [kk, emaOn[j]]))));
+  };
+  paint(); $('emaSeg').append(b);
+});
 $('clearDraw').onclick = async () => {
   if (!confirm(`Hapus semua gambar (agent dan manual) di ${cur().symbol}? Plan dan alert tidak ikut terhapus.`)) return;
   try { const r = await post('/api/desk/tool', { name: 'clear_drawings', args: { symbol: cur().symbol } }); toast(r.text, 'pos'); pollDesk(); } catch (e) { toast(e.message, 'neg'); }
@@ -500,8 +547,28 @@ async function pollDesk() {
 
 // ===== Dock =====
 let dockTab = store.get('desk-dock', 'plans');
-document.querySelectorAll('#dockTabs [data-t]').forEach(b => { b.onclick = () => { dockTab = b.dataset.t; store.set('desk-dock', dockTab); $('dock').classList.remove('min'); renderDock(); }; });
-$('dockMin').onclick = () => { $('dock').classList.toggle('min'); $('dockMin').textContent = $('dock').classList.contains('min') ? '▴' : '▾'; };
+// Dock dan chat bisa diciutkan; status diingat browser. Klik tab dock saat ciut langsung membukanya lagi.
+function setDockMin(min) {
+  $('dock').classList.toggle('min', min); store.set('desk-dock-min', min ? '1' : '0');
+  const b = $('dockMin'), t = min ? 'Buka panel' : 'Kecilkan panel'; b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-expanded', String(!min));
+}
+let chatUnread = false;
+function paintChatDot() {
+  $('chatDot').className = 'live ' + (running ? 'w' : chatUnread ? '' : 'ok');
+  if (chatUnread && !running) $('chatDot').style.background = 'var(--accent)'; else $('chatDot').style.background = '';
+  $('chatRail').title = running ? 'Hana menganalisa… (klik untuk buka)' : chatUnread ? 'Jawaban baru dari Hana' : 'Buka chat Hana';
+}
+function setChatMin(min) {
+  $('app').classList.toggle('chat-min', min); store.set('desk-chat-min', min ? '1' : '0');
+  $('chatMin').setAttribute('aria-expanded', String(!min));
+  if (!min) { chatUnread = false; $('input').focus(); }
+  paintChatDot();
+}
+document.querySelectorAll('#dockTabs [data-t]').forEach(b => { b.onclick = () => { dockTab = b.dataset.t; store.set('desk-dock', dockTab); setDockMin(false); renderDock(); }; });
+$('dockMin').onclick = () => setDockMin(!$('dock').classList.contains('min'));
+$('chatMin').onclick = () => setChatMin(true);
+$('chatRail').onclick = () => setChatMin(false);
+setDockMin(store.get('desk-dock-min', '0') === '1');
 
 function table(head, rows) {
   const t = el('table', null, 'log'), th = el('thead'), tr = el('tr');
@@ -694,6 +761,7 @@ async function decide(p, decision) {
 
 // ===== Chat agent =====
 let threadId = +store.get('desk-thread', '0') || null, running = null;
+if (store.get('desk-chat-min', '0') === '1') setChatMin(true);
 function renderThreads() {
   const sel = $('threadSel'), list = deskData ? deskData.threads : [];
   const val = threadId ? String(threadId) : '';
@@ -759,7 +827,7 @@ function aiBlock(m) {
   if (m.tools && m.tools.length) wrap.append(toolsBox(m.tools, m.toolErrors));
   const body = el('div'); body.innerHTML = md(m.text); wrap.append(body);
   if (m.error) wrap.append(el('div', m.error, 'm-err'));
-  const meta = [m.model, m.costUsd != null ? '$' + m.costUsd.toFixed(3) : null, when(m.at)].filter(Boolean).join(' · ');
+  const meta = ['Hana', m.model, m.costUsd != null ? '$' + m.costUsd.toFixed(3) : null, when(m.at)].filter(Boolean).join(' · ');
   wrap.append(el('div', meta, 'm-meta'));
   return wrap;
 }
@@ -772,7 +840,7 @@ function userBlock(m) {
 async function loadThread() {
   const box = $('msgs'); box.innerHTML = '';
   if (!threadId) {
-    box.append(el('div', 'Tanya soal chart yang sedang dibuka. Agent membaca data candle dan indikator sebagai angka (bukan screenshot), mencari berita, lalu bisa menggambar plan, memasang alert, dan menyiapkan proposal order yang menunggu konfirmasimu.', 'muted'));
+    box.append(el('div', 'Hana, trader profesional: fundamental, fisikal, dan teknikal. Tanya soal chart yang sedang dibuka. Sebelum memberi entry model, Hana membaca kalender ForexFactory dan berita bisnis, lalu membaca candle dan indikator sebagai angka. Hana bisa menggambar level, menyimpan plan, memasang alert, dan menyiapkan proposal order yang menunggu konfirmasimu. Hanya topik trading dan pasar yang diproses.', 'muted'));
     for (const q of ['Analisa chart ini: tren D1/H4/H1, level penting, dan skenario', 'Kenapa harga bergerak hari ini? Cari beritanya', 'Buat plan dari setup terbaik dan gambar di chart']) {
       const b = el('button', q); b.style.textAlign = 'left'; b.style.whiteSpace = 'normal'; b.onclick = () => { $('input').value = q; send(); }; box.append(b);
     }
@@ -787,7 +855,9 @@ async function loadThread() {
 
 function setRunning(on) {
   $('sendBtn').classList.toggle('stop', on); $('sendBtn').textContent = on ? '■' : '↑'; $('sendBtn').title = on ? 'Hentikan' : 'Kirim';
-  $('stAgent').className = 'live ' + (on ? 'w' : 'ok'); $('stAgentTxt').textContent = on ? 'Agent berjalan…' : 'Agent siap';
+  $('stAgent').className = 'live ' + (on ? 'w' : 'ok'); $('stAgentTxt').textContent = on ? 'Hana menganalisa…' : 'Hana siap';
+  if (!on && $('app').classList.contains('chat-min')) chatUnread = true;
+  paintChatDot();
 }
 async function send() {
   if (running) { running.abort(); post('/api/agent/stop', {}).catch(() => {}); return; }
@@ -824,7 +894,7 @@ async function send() {
           body.classList.remove('caret');
           body.innerHTML = md(ev.text || live);
           if (ev.error) wrap.append(el('div', ev.error, 'm-err'));
-          wrap.append(el('div', [ev.durationMs ? (ev.durationMs / 1000).toFixed(1) + ' dtk' : null, ev.costUsd != null ? '$' + ev.costUsd.toFixed(3) : null].filter(Boolean).join(' · '), 'm-meta'));
+          wrap.append(el('div', ['Hana', ev.durationMs ? (ev.durationMs / 1000).toFixed(1) + ' dtk' : null, ev.costUsd != null ? '$' + ev.costUsd.toFixed(3) : null].filter(Boolean).join(' · '), 'm-meta'));
         }
         box.scrollTop = box.scrollHeight;
       }
