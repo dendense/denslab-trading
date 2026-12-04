@@ -11,7 +11,7 @@
   <img alt="version v0.1.0" src="https://img.shields.io/badge/version-v0.1.0-3b82f6">
   <img alt="Node.js 18+" src="https://img.shields.io/badge/node-%E2%89%A518-2ebd85?logo=nodedotjs&logoColor=white">
   <img alt="0 dependencies" src="https://img.shields.io/badge/dependencies-0-2ebd85">
-  <img alt="76 tests passing" src="https://img.shields.io/badge/tests-76%20lulus-2ebd85">
+  <img alt="79 tests passing" src="https://img.shields.io/badge/tests-79%20lulus-2ebd85">
   <img alt="Claude Code agent" src="https://img.shields.io/badge/agent-Claude%20Code-D97757?logo=anthropic&logoColor=white">
   <img alt="MetaTrader 5 MCP" src="https://img.shields.io/badge/MetaTrader%205-MCP-0b5394">
   <img alt="data Bybit and MT5" src="https://img.shields.io/badge/data-Bybit%20%C2%B7%20MT5-f0b90b">
@@ -102,7 +102,7 @@ Pengaturan manual, izin trading, dan troubleshooting ada di [docs/DESK.md](docs/
 npm test
 ```
 
-Isinya 76 tes: paper trading, risiko/tier, Desk (validasi, tools, MCP stdio, argumen agent), auto trading demo, dan wizard setup.
+Isinya 79 tes: paper trading, risiko/tier, Desk (validasi, tools, MCP stdio, argumen agent), auto trading demo, dan wizard setup.
 
 ---
 

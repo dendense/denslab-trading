@@ -483,10 +483,49 @@ document.addEventListener('keydown', e => {
 });
 
 // ===== Tab chart & toolbar =====
+// Urutan tab bisa diubah: seret tab ke kiri/kanan tab lain, atau Alt+←/→ saat tab difokus.
+let dragFrom = null;
+function moveTab(from, to) {
+  if (from === to || to < 0 || to >= tabs.length) return false;
+  const activeTab = tabs[active];
+  const [t] = tabs.splice(from, 1); tabs.splice(to, 0, t);
+  active = tabs.indexOf(activeTab); saveTabs(); renderTabs();
+  return true;
+}
+const clearDrop = () => document.querySelectorAll('#ctabs .ctab').forEach(x => x.classList.remove('drop-before', 'drop-after', 'dragging'));
+function tabDnD(b, i) {
+  if (tabs.length < 2) return;
+  b.draggable = true;
+  b.title = 'Seret untuk memindah tab (Alt+←/→)';
+  const after = e => { const r = b.getBoundingClientRect(); return e.clientX > r.left + r.width / 2; };
+  b.ondragstart = e => { dragFrom = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); b.classList.add('dragging'); };
+  b.ondragend = () => { dragFrom = null; clearDrop(); };
+  b.ondragover = e => {
+    if (dragFrom == null) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    const a = after(e); b.classList.toggle('drop-after', a); b.classList.toggle('drop-before', !a);
+  };
+  b.ondragleave = () => b.classList.remove('drop-before', 'drop-after');
+  b.ondrop = e => {
+    e.preventDefault();
+    if (dragFrom == null) return;
+    let to = i + (after(e) ? 1 : 0);
+    if (dragFrom < to) to--;
+    const from = dragFrom; dragFrom = null; clearDrop();
+    moveTab(from, to);
+  };
+  b.onkeydown = e => {
+    if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    e.preventDefault();
+    const to = i + (e.key === 'ArrowLeft' ? -1 : 1);
+    if (moveTab(i, to)) $('ctabs').children[to].focus();
+  };
+}
 function renderTabs() {
   const box = $('ctabs'); box.innerHTML = '';
   tabs.forEach((t, i) => {
     const b = el('button', null, 'ctab' + (i === active ? ' on' : ''));
+    tabDnD(b, i);
     b.append(el('span', `${t.symbol} / ${TF_NAME[t.interval] || t.interval}`));
     if (tabs.length > 1) {
       const x = el('span', '×', 'x'); x.title = 'Tutup tab';
@@ -615,9 +654,14 @@ function renderDock() {
         return [kind, pick(x, kind === 'order' ? ['order_id', 'ticket'] : ['position_id', 'ticket']), pick(x, ['symbol']), pick(x, ['action', 'type']),
           pick(x, ['volume', 'volume_current', 'volume_initial']), fmt(pick(x, ['price_open', 'price_order', 'price'])),
           fmt(pick(x, ['stop_loss', 'sl'])), fmt(pick(x, ['take_profit', 'tp'])), fmt(pick(x, ['price_last', 'price_current'])),
-          pl == null ? '-' : { t: fmt(pl), cls: pl >= 0 ? 'pos' : 'neg' }];
+          pl == null ? '-' : { t: fmt(pl), cls: pl >= 0 ? 'pos' : 'neg' }, kind === 'posisi' ? closeBtn(x) : ''];
       });
-      body.append(table(['Jenis', 'Ticket', 'Simbol', 'Tipe', 'Lot', 'Open', 'SL', 'TP', 'Harga', 'Profit'], rows));
+      body.append(table(['Jenis', 'Ticket', 'Simbol', 'Tipe', 'Lot', 'Open', 'SL', 'TP', 'Harga', 'Profit', ''], rows));
+      if (store.get('desk-close-noconfirm') === '1') {
+        const f = el('div', 'Close posisi tanpa peringatan sedang aktif. ', 'muted formrow');
+        f.append(btn('Aktifkan lagi peringatan', () => { store.set('desk-close-noconfirm', '0'); renderDock(); toast('Peringatan close posisi aktif lagi', 'pos'); }));
+        body.append(f);
+      }
     }
   } else if (dockTab === 'plans') {
     const list = d.plans.slice().reverse();
@@ -938,6 +982,101 @@ async function pollAccount() {
     if (dockTab === 'trade') renderDock();
   } catch (e) { box.textContent = ''; }
 }
+
+// ===== Close posisi MT5 dari tab Trade =====
+// Klik Close -> modal peringatan (bisa dimatikan dengan "Jangan tanya lagi", disimpan di browser) ->
+// POST /api/mt5/close. Server mengecek ulang ticket dan simbol terhadap posisi yang masih terbuka.
+const closing = new Set();
+function closeBtn(x) {
+  const id = String(x.position_id ?? x.ticket);
+  const b = btn(closing.has(id) ? 'Menutup…' : 'Close', () => askClose(x), 'xclose');
+  b.disabled = closing.has(id); b.title = `Close posisi #${id} di MT5`;
+  return b;
+}
+function askClose(x) {
+  if (store.get('desk-close-noconfirm') === '1') return doClose(x);
+  const id = String(x.position_id ?? x.ticket), side = String(x.action || x.type || '').toUpperCase(), pl = Number(x.profit);
+  const a = acct && acct.account, demo = a && (/demo|contest/i.test(String(a.type)) || /trial|demo/i.test(String(a.server)));
+  $('closeWhat').textContent = `#${id} · ${side} ${x.volume} lot ${x.symbol} · profit saat ini ${Number.isFinite(pl) ? (pl >= 0 ? '+' : '') + fmt(pl) : '-'} ${(a && a.currency) || ''}`;
+  $('closeWarn').textContent = `Posisi ditutup di harga pasar saat order sampai di MT5, jadi hasil akhirnya bisa berbeda dari angka di atas. Tindakan ini tidak bisa dibatalkan.${demo ? '' : ` Akun aktif ${a ? a.server : ''} adalah akun REAL (uang asli).`}`;
+  $('closeWarn').className = demo ? '' : 'neg';
+  $('closeSkip').checked = false;
+  const dlg = $('closeDlg');
+  $('closeOk').onclick = () => { if ($('closeSkip').checked) store.set('desk-close-noconfirm', '1'); dlg.close(); doClose(x); };
+  dlg.showModal(); $('closeCancel').focus();
+}
+async function doClose(x) {
+  const id = String(x.position_id ?? x.ticket);
+  if (closing.has(id)) return;
+  closing.add(id); if (dockTab === 'trade') renderDock();
+  try {
+    await post('/api/mt5/close', { ticket: id, symbol: x.symbol });
+    toast(`Posisi #${id} ${x.symbol} ditutup`, 'pos');
+  } catch (e) { toast(`Gagal close #${id}: ${e.message}`, 'neg'); }
+  closing.delete(id);
+  await pollAccount(); pollDesk();
+}
+$('closeCancel').onclick = () => $('closeDlg').close();
+
+// ===== Modal statistik akun: balance, PnL harian, winrate =====
+let statsDays = +store.get('desk-stats-days', '30') || 30, statsTimer = null;
+const signed = v => `${v >= 0 ? '+' : ''}${fmt(v)}`;
+function statCard(label, value, cls, sub) {
+  const c = el('div', null, 'card'); c.append(el('div', label, 'k'), el('div', value, 'v ' + (cls || '')));
+  if (sub) c.append(sub);
+  return c;
+}
+function statLines(rows) {
+  const d = el('div', null, 's');
+  rows.forEach(([k, v, cls], i) => { if (i) d.append(el('br')); d.append(k + ' '); const b = el('b', v); if (cls) b.className = cls; d.append(b); });
+  return d;
+}
+async function loadStats() {
+  const body = $('statsBody');
+  if (!mt5State.connected) { body.innerHTML = ''; body.append(el('div', 'MT5 tidak terhubung. Buka terminal MT5 untuk melihat statistik akun.', 'msg')); $('statsAcct').textContent = ''; return; }
+  let r;
+  try { r = await api(`/api/mt5/stats?days=${statsDays}`); } catch (e) { body.innerHTML = ''; body.append(el('div', `Gagal memuat statistik: ${e.message}. Dicoba lagi tiap 10 detik selama modal terbuka.`, 'msg')); return; }
+  const a = r.account, cy = a.currency || '';
+  const demo = /demo|contest/i.test(String(a.type)) || /trial|demo/i.test(String(a.server));
+  $('statsAcct').textContent = `${demo ? 'DEMO' : 'REAL'} · ${a.server || ''}`; $('statsAcct').className = 'chip ' + (demo ? '' : 'neg');
+  const t = r.today, p = r.period;
+  const dayTotal = t.pnl + r.floating, startBal = (Number(a.balance) || 0) - t.pnl;
+  const dayPct = startBal > 0 ? dayTotal / startBal * 100 : null;
+  body.innerHTML = '';
+  body.append(statCard('Balance', `${fmt(a.balance)} ${cy}`, '', statLines([
+    ['Equity', `${fmt(a.equity)} ${cy}`], ['Free margin', `${fmt(a.margin_free)} ${cy}`], ['Posisi terbuka', String(r.openPositions)],
+  ])));
+  body.append(statCard('PnL hari ini', `${signed(dayTotal)} ${cy}`, dayTotal > 0 ? 'pos' : dayTotal < 0 ? 'neg' : '', statLines([
+    ['Realized', `${signed(t.pnl)}`, t.pnl > 0 ? 'pos' : t.pnl < 0 ? 'neg' : ''],
+    ['Floating', `${signed(r.floating)}`, r.floating > 0 ? 'pos' : r.floating < 0 ? 'neg' : ''],
+    ['Dari balance awal hari', dayPct == null ? '-' : `${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%`],
+    ['Ditutup hari ini', `${t.trades} posisi (${t.wins} W / ${t.losses} L)`],
+  ])));
+  const seg = el('div', null, 'seg');
+  for (const d of [7, 30, 90]) {
+    const b = el('button', `${d} hari`); b.classList.toggle('on', d === statsDays);
+    b.onclick = () => { statsDays = d; store.set('desk-stats-days', String(d)); loadStats(); };
+    seg.append(b);
+  }
+  const wr = statCard('Winrate', p.winrate == null ? '-' : `${p.winrate.toFixed(1)}%`, p.winrate == null ? '' : p.winrate >= 50 ? 'pos' : 'neg');
+  if (p.trades) { const bar = el('div', null, 'bar'); const i = el('i'); i.style.width = (p.wins / p.trades * 100) + '%'; bar.append(i); wr.append(bar); }
+  wr.append(statLines([
+    ['Trade', p.trades ? `${p.trades} (${p.wins} W / ${p.losses} L)` : 'belum ada'],
+    ['PnL periode', `${signed(p.pnl)} ${cy}`, p.pnl > 0 ? 'pos' : p.pnl < 0 ? 'neg' : ''],
+    ['Profit factor', p.profitFactor == null ? '-' : String(p.profitFactor)],
+  ]), seg);
+  body.append(wr);
+}
+function openStats() {
+  const dlg = $('statsDlg');
+  if (!$('statsBody').children.length) $('statsBody').append(el('div', 'Memuat…', 'msg'));
+  dlg.showModal(); loadStats();
+  clearInterval(statsTimer); statsTimer = setInterval(loadStats, 10000);
+}
+$('statsBtn').onclick = openStats;
+$('statsClose').onclick = () => $('statsDlg').close();
+$('statsDlg').addEventListener('close', () => clearInterval(statsTimer));
+$('statsDlg').addEventListener('click', e => { if (e.target === $('statsDlg')) $('statsDlg').close(); }); // klik di luar kotak
 
 // ===== Mulai =====
 applyTheme(store.get('dl-theme') === 'light' ? 'light' : 'dark');
