@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const { upsertEnv, probeMt5, probeOpenAI, planOf, readEnvToken, saveEnvToken, saveEnv, parseProviderChoice } = require('../scripts/setup');
+const { upsertEnv, probeMt5, probeOpenAI, probeLocal, recommendLocal, planOf, readEnvToken, saveEnvToken, saveEnv, parseProviderChoice } = require('../scripts/setup');
 const agent = require('../lib/agent');
 const { cleanToken } = require('../lib/mt5');
 
@@ -51,10 +51,11 @@ t('saveEnv menyimpan pilihan agent tanpa mengubah token MT5', () => {
   assert.strictEqual(fs.statSync(f).mode & 0o777, 0o600);
 });
 
-t('parseProviderChoice: 1 Claude, 2 ChatGPT, 3 keduanya, kosong tetap', () => {
+t('parseProviderChoice: 1 Claude, 2 ChatGPT, 3 Lokal, boleh kombinasi, kosong tetap', () => {
   assert.deepStrictEqual(parseProviderChoice('1', ['codex']), ['claude']);
   assert.deepStrictEqual(parseProviderChoice('2', ['claude']), ['codex']);
-  assert.deepStrictEqual(parseProviderChoice('3', ['claude']), ['claude', 'codex']);
+  assert.deepStrictEqual(parseProviderChoice('3', ['claude']), ['local']);
+  assert.deepStrictEqual(parseProviderChoice('1, 3', ['claude']), ['claude', 'local']);
   assert.deepStrictEqual(parseProviderChoice('', ['codex']), ['codex']);
   assert.deepStrictEqual(parseProviderChoice('x', ['claude']), ['claude']);
 });
@@ -92,6 +93,24 @@ t('probeOpenAI: key benar ok, key salah unauthorized', async () => {
     assert.strictEqual(await probeOpenAI('sk-salah', url), 'unauthorized');
   } finally { await new Promise(r => srv.close(r)); }
   assert.ok((await probeOpenAI('sk-benar', url)).startsWith('error:'));
+});
+
+t('model lokal: daftar model Ollama/LM Studio, mati = null, rekomendasi sesuai RAM', async () => {
+  const srv = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(req.url === '/api/tags' ? JSON.stringify({ models: [{ name: 'qwen3:4b', size: 2.6e9 }] }) : JSON.stringify({ data: [{ id: 'openai/gpt-oss-20b' }] }));
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  try {
+    assert.deepStrictEqual(await probeLocal('ollama', base + '/api/tags'), [{ name: 'qwen3:4b', gb: 2.6 }]);
+    assert.deepStrictEqual(await probeLocal('lmstudio', base + '/v1/models'), [{ name: 'openai/gpt-oss-20b', gb: null }]);
+  } finally { await new Promise(r => srv.close(r)); }
+  assert.strictEqual(await probeLocal('ollama', base + '/api/tags'), null);
+  assert.strictEqual(recommendLocal(8).name, 'qwen3:4b');
+  assert.strictEqual(recommendLocal(32).name, 'gpt-oss:20b');
+  const m = agent.modelsFor(['local'], null, { runtime: 'ollama', model: 'qwen3:4b' });
+  assert.deepStrictEqual([m[0].key, m[0].id, m[0].label], ['local', 'qwen3:4b', 'Lokal · qwen3:4b']);
 });
 
 t('cleanToken membuang kutip dan awalan Bearer dari tempelan', () => {

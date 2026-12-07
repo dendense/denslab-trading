@@ -67,9 +67,10 @@ npm run setup
 
 Wizard memeriksa Node.js, CLI Claude, dan MetaTrader 5, lalu memandu yang belum siap:
 
-- **Agent AI**: pilih **Claude**, **ChatGPT**, atau keduanya, lalu model default (Claude Opus/Sonnet/Haiku, GPT-6.2 Sol/Astra, GPT-6 Luna). Pilihan disimpan ke `.env` (`AGENT_PROVIDER`, `AGENT_MODEL`) dan bisa diganti per pesan di dropdown chat.
+- **Agent AI**: pilih **Claude**, **ChatGPT**, **Lokal**, atau kombinasinya, lalu model default (Claude Opus/Sonnet/Haiku, GPT-6.2 Sol/Astra, GPT-6 Luna). Pilihan disimpan ke `.env` (`AGENT_PROVIDER`, `AGENT_MODEL`) dan bisa diganti per pesan di dropdown chat.
   - **Claude** memakai akun Claude **milikmu sendiri** lewat `claude -p`. Kalau belum login, wizard membuka `claude auth login` di browser. Bisa pakai langganan Claude atau Anthropic Console (API). `ANTHROPIC_API_KEY` di environment juga diterima.
-  - **ChatGPT** memakai akun ChatGPT **milikmu sendiri** lewat Codex CLI (`codex exec`). Wizard menawarkan `npm i -g @openai/codex` dan `codex login`. Tool shell Codex dimatikan, sandbox read-only, dan run langsung dihentikan bila Codex tetap mencoba menjalankan perintah atau mengubah file.
+  - **ChatGPT** memakai akun ChatGPT **milikmu sendiri** lewat Codex CLI (`codex exec`). Wizard menawarkan `npm i -g @openai/codex` dan `codex login`. Tool shell Codex dimatikan, sandbox read-only, kontrol komputer, browser, konektor akun, dan plugin Codex juga dimatikan. Run langsung dihentikan bila Codex memakai apa pun selain tools Denslab dan web search. Akun ChatGPT Free/Go terdeteksi otomatis (hanya GPT-6 Luna); tanpa langganan bisa juga menempel API key OpenAI (bayar per token).
+  - **Lokal** gratis tanpa akun: Codex CLI `--oss` menjalankan model di komputermu lewat [Ollama](https://ollama.com) atau [LM Studio](https://lmstudio.ai). Wizard menawarkan pasang Ollama, mengunduh model sesuai RAM (`gpt-oss:20b` untuk ≥16 GB, `qwen3:4b` di bawahnya), dan memilih model terpasang. Tanpa pencarian web, dan model kecil sering salah memakai tools.
 - **MetaTrader 5** memakai terminal dan token MCP **milikmu sendiri**. Di MT5 (build 6275+), buka **Tools → Options → MCP**, centang *Enable internal server* (`http://127.0.0.1:22346/mcp`), lalu klik **Copy**. Tempel token di wizard. Ketikanmu tidak ditampilkan di layar, token dites ke MT5, lalu disimpan ke `.env` dengan izin `600`.
 
 Dashboard Bybit tidak butuh akun apa pun. Agent dan MT5 opsional. `npm run setup -- --check` hanya memeriksa tanpa bertanya atau menulis apa pun.

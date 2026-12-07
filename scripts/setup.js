@@ -3,8 +3,8 @@
 // Wizard setup awal: `npm run setup`.
 //   1. Node.js 18+.
 //   2. Agent AI: pilih Claude (Claude Code CLI, akun Claude milik user atau ANTHROPIC_API_KEY), ChatGPT
-//      (Codex CLI, login akun ChatGPT milik user), atau keduanya, plus model default. Disimpan ke .env sebagai
-//      AGENT_PROVIDER dan AGENT_MODEL.
+//      (Codex CLI, akun ChatGPT milik user atau API key OpenAI), Lokal (Codex CLI --oss + Ollama/LM Studio,
+//      gratis tanpa akun), atau kombinasinya, plus model default. Disimpan ke .env (AGENT_*).
 //   3. Token MCP MetaTrader 5 milik user: ditempel (input tersembunyi), dites ke MT5 lokal, lalu disimpan
 //      ke .env dengan izin 600. Token tidak pernah dicetak dan hanya dikirim ke endpoint MT5 lokal.
 // `npm run setup -- --check` hanya memeriksa tanpa bertanya atau menulis (juga otomatis bila bukan terminal).
@@ -12,7 +12,8 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { cleanToken } = require('../lib/mt5');
-const { childEnv, agentConfig, readEnvKey, modelsFor, codexPlanType, FREE_PLANS, MODELS, PROVIDERS } = require('../lib/agent');
+const os = require('os');
+const { childEnv, agentConfig, readEnvKey, modelsFor, codexPlanType, FREE_PLANS, LOCAL_RUNTIMES, PROVIDERS } = require('../lib/agent');
 
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
@@ -109,14 +110,30 @@ async function probeOpenAI(key, url = process.env.OPENAI_PROBE_URL || 'https://a
 const planOf = t => !t ? null : t === 'api' ? 'api' : FREE_PLANS.has(t) ? 'free' : 'paid';
 const PLAN_LABEL = { free: 'ChatGPT Free/Go', paid: 'ChatGPT berbayar', api: 'API key OpenAI' };
 
-// "1,2" / "3" → daftar provider. Kosong = pilihan sekarang.
+// "1" / "2,3" / "1 2 3" → daftar provider. Kosong = pilihan sekarang.
+const CHOICE = { 1: 'claude', 2: 'codex', 3: 'local' };
 function parseProviderChoice(a, current) {
   const t = String(a || '').trim();
   if (!t) return current;
-  if (t === '3') return ['claude', 'codex'];
-  const out = [...new Set(t.split(/[\s,]+/).map(x => ({ 1: 'claude', 2: 'codex' })[x]).filter(Boolean))];
+  const out = [...new Set(t.split(/[\s,]+/).map(x => CHOICE[x]).filter(Boolean))];
   return out.length ? out : current;
 }
+const choiceOf = providers => providers.map(p => Object.keys(CHOICE).find(k => CHOICE[k] === p)).join(',');
+
+// ---------- model lokal ----------
+// Daftar model yang sudah terpasang. null = runtime tidak berjalan.
+async function probeLocal(runtime, base) {
+  const url = base || (runtime === 'ollama' ? 'http://127.0.0.1:11434/api/tags' : 'http://127.0.0.1:1234/v1/models');
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) return null;
+    const j = await res.json();
+    return runtime === 'ollama' ? (j.models || []).map(m => ({ name: m.name, gb: m.size ? m.size / 1e9 : null }))
+      : (j.data || []).map(m => ({ name: m.id, gb: null }));
+  } catch (e) { return null; }
+}
+// Rekomendasi sesuai RAM: gpt-oss:20b butuh ±16 GB; di bawah itu model kecil (kualitas tools jauh lebih rendah).
+const recommendLocal = ramGb => ramGb >= 16 ? { name: 'gpt-oss:20b', gb: 13 } : { name: 'qwen3:4b', gb: 2.6 };
 
 // ---------- input ----------
 function ask(q) {
@@ -189,8 +206,8 @@ async function stepClaude() {
 }
 
 // Hasil: { ready, plan } dengan plan free | paid | api | null.
-async function stepCodex() {
-  head('   ChatGPT lewat Codex CLI (akun ChatGPT atau API key milikmu sendiri)');
+// Codex CLI dipakai provider ChatGPT dan Lokal. Hasil: status CLI atau null bila tidak terpasang.
+async function ensureCodex() {
   let st = codexStatus();
   if (!st.installed) {
     bad(`CLI \`${CODEX_BIN}\` tidak ditemukan`);
@@ -201,10 +218,17 @@ async function stepCodex() {
     if (!st.installed) {
       info('Pasang: npm i -g @openai/codex (atau brew install --cask codex), lalu jalankan setup ini lagi.');
       info('Atau set CODEX_BIN ke lokasi CLI-nya.');
-      return { ready: false, plan: null };
+      return null;
     }
   }
   ok(`Codex CLI ${st.version}`);
+  return st;
+}
+
+async function stepCodex() {
+  head('   ChatGPT lewat Codex CLI (akun ChatGPT atau API key milikmu sendiri)');
+  let st = await ensureCodex();
+  if (!st) return { ready: false, plan: null };
 
   // 1) API key OpenAI yang sudah tersimpan (di .env atau environment).
   const key = readEnvKey('CODEX_API_KEY', ENV_FILE);
@@ -259,22 +283,74 @@ async function askPlan() {
   return (await ask('  Paket ChatGPT-mu: 1) Free/Go  2) Plus/Pro/Business? [1] ')) === '2' ? 'paid' : 'free';
 }
 
+// Hasil: { ready, runtime, model }
+async function stepLocal(current) {
+  head('   Model lokal lewat Codex CLI + Ollama/LM Studio (gratis, tanpa akun)');
+  const ramGb = Math.round(os.totalmem() / 2 ** 30);
+  const rec = recommendLocal(ramGb);
+  info(`RAM ${ramGb} GB → disarankan ${rec.name} (±${rec.gb} GB).${ramGb < 16 ? ' Model kecil sering salah memakai tools; analisa jauh di bawah Claude/GPT.' : ''}`);
+  info('Model lokal tidak punya pencarian web: Hana tidak bisa membaca berita, hanya data chart dan kalender.');
+  if (!await ensureCodex()) return { ready: false, ...current };
+
+  const has = cmd => !spawnSync(cmd, ['--version'], { encoding: 'utf8' }).error;
+  const found = { ollama: await probeLocal('ollama'), lmstudio: await probeLocal('lmstudio') };
+  if (!found.ollama && !found.lmstudio) {
+    bad('Ollama atau LM Studio belum berjalan');
+    if (INTERACTIVE && has('brew')) {
+      if (!has('ollama') && await yes('  Pasang Ollama lewat Homebrew (brew install ollama)?', true)) await runInherit('brew', ['install', 'ollama']);
+      if (has('ollama') && await yes('  Jalankan Ollama di latar belakang (brew services start ollama)?', true)) {
+        await runInherit('brew', ['services', 'start', 'ollama']);
+        for (let i = 0; i < 10 && !found.ollama; i++) { await new Promise(r => setTimeout(r, 1000)); found.ollama = await probeLocal('ollama'); }
+      }
+    }
+    if (!found.ollama && !found.lmstudio) {
+      info('Pasang Ollama: https://ollama.com (atau brew install ollama), lalu buka aplikasinya / `ollama serve`.');
+      info('Atau LM Studio: https://lmstudio.ai, lalu aktifkan Local Server (port 1234).');
+      return { ready: false, ...current };
+    }
+  }
+  let runtime = found.ollama ? 'ollama' : 'lmstudio';
+  if (found.ollama && found.lmstudio && INTERACTIVE) runtime = (await ask(`  Pakai 1) Ollama atau 2) LM Studio? [${current.runtime === 'lmstudio' ? 2 : 1}] `)) === '2' ? 'lmstudio' : 'ollama';
+  ok(`${LOCAL_RUNTIMES[runtime]} berjalan`);
+
+  let models = found[runtime];
+  if (!models.length && runtime === 'ollama' && INTERACTIVE && await yes(`  Belum ada model. Unduh ${rec.name} (±${rec.gb} GB) sekarang?`, true)) {
+    await runInherit('ollama', ['pull', rec.name]);
+    models = (await probeLocal('ollama')) || [];
+  }
+  if (!models.length) {
+    bad('Belum ada model terpasang');
+    info(runtime === 'ollama' ? `Unduh: ollama pull ${rec.name}` : 'Unduh dan muat model di LM Studio (pilih yang mendukung tool calling).');
+    return { ready: false, runtime, model: current.model };
+  }
+  let model = models.some(m => m.name === current.model) ? current.model : (models.find(m => m.name === rec.name) || models[0]).name;
+  if (INTERACTIVE && models.length > 1) {
+    models.forEach((m, i) => info(`${i + 1}) ${m.name}${m.gb ? ` (${m.gb.toFixed(1)} GB)` : ''}${m.name === model ? '  ← sekarang' : ''}`));
+    const a = Number(await ask(`  Pilih model lokal [${models.findIndex(m => m.name === model) + 1}] `));
+    if (a >= 1 && a <= models.length) model = models[a - 1].name;
+  }
+  ok(`Model lokal: ${model}`);
+  return { ready: true, runtime, model };
+}
+
 async function stepAgent() {
   head('2. Agent AI (Hana)');
   const cfg = agentConfig(ENV_FILE);
   let providers = cfg.providers, model = cfg.default;
   const name = p => `${PROVIDERS[p].label} (${PROVIDERS[p].cli})`;
   if (INTERACTIVE) {
-    info('1) Claude  ·  2) ChatGPT  ·  3) keduanya (bisa diganti di dropdown chat)');
-    providers = parseProviderChoice(await ask(`  Pakai AI apa? [${providers.length > 1 ? 3 : providers[0] === 'codex' ? 2 : 1}] `), providers);
+    info('1) Claude  ·  2) ChatGPT  ·  3) Lokal (gratis, tanpa akun). Boleh lebih dari satu, mis. 1,3');
+    providers = parseProviderChoice(await ask(`  Pakai AI apa? [${choiceOf(providers)}] `), providers);
   } else info(`Provider: ${providers.map(name).join(' + ')}`);
-  let ready = true, plan = cfg.codexPlan;
+  let ready = true, plan = cfg.codexPlan, local = cfg.local;
   for (const p of providers) {
     if (p === 'codex') { const r = await stepCodex(); ready = r.ready && ready; plan = r.plan || plan; }
+    else if (p === 'local') { const r = await stepLocal(local); ready = r.ready && ready; local = { runtime: r.runtime || local.runtime, model: r.model || local.model }; }
     else ready = await stepClaude() && ready;
   }
 
-  const models = modelsFor(providers, plan);
+  const models = modelsFor(providers, plan, local);
+  const label = k => (models.find(m => m.key === k) || {}).label || k;
   if (!models.some(m => m.key === model)) model = models.some(m => m.key === PROVIDERS[providers[0]].defaultModel) ? PROVIDERS[providers[0]].defaultModel : models[0].key;
   if (providers.includes('codex') && plan === 'free') info('Akun ChatGPT Free/Go: hanya GPT-6 Luna. GPT-6.2 Sol/Astra butuh Plus/Pro atau API key.');
   if (INTERACTIVE) {
@@ -282,10 +358,14 @@ async function stepAgent() {
     models.forEach((m, i) => info(`${i + 1}) ${m.label}${m.key === model ? '  ← sekarang' : ''}`));
     const a = Number(await ask(`  Pilih model default [${models.findIndex(m => m.key === model) + 1}] `));
     if (a >= 1 && a <= models.length) model = models[a - 1].key;
-    saveEnv(ENV_FILE, { AGENT_PROVIDER: providers.join(','), AGENT_MODEL: model, ...(providers.includes('codex') ? { AGENT_CODEX_PLAN: plan || '' } : {}) });
-    ok(`Disimpan ke ${shown(ENV_FILE)}: ${providers.map(p => PROVIDERS[p].label).join(' + ')}, default ${MODELS[model].label}`);
-  } else info(`Model default: ${MODELS[model].label}`);
-  return { ready, providers, model };
+    saveEnv(ENV_FILE, {
+      AGENT_PROVIDER: providers.join(','), AGENT_MODEL: model,
+      ...(providers.includes('codex') ? { AGENT_CODEX_PLAN: plan || '' } : {}),
+      ...(providers.includes('local') ? { AGENT_LOCAL_RUNTIME: local.runtime, AGENT_LOCAL_MODEL: local.model } : {}),
+    });
+    ok(`Disimpan ke ${shown(ENV_FILE)}: ${providers.map(p => PROVIDERS[p].label).join(' + ')}, default ${label(model)}`);
+  } else info(`Model default: ${label(model)}`);
+  return { ready, providers, model, modelLabel: label(model) };
 }
 
 async function stepMt5() {
@@ -336,7 +416,7 @@ async function main() {
   head('Ringkasan');
   console.log(`  Dashboard Bybit ${C.g}siap${C.x} (data publik, tanpa akun)`);
   const ag = res.agent;
-  console.log(`  Agent AI        ${ag.ready ? C.g + 'siap' : C.r + 'belum'}${C.x}  ${C.d}${ag.providers.map(p => PROVIDERS[p].label).join(' + ')} · default ${MODELS[ag.model].label}${C.x}`);
+  console.log(`  Agent AI        ${ag.ready ? C.g + 'siap' : C.r + 'belum'}${C.x}  ${C.d}${ag.providers.map(p => PROVIDERS[p].label).join(' + ')} · default ${ag.modelLabel}${C.x}`);
   console.log(`  MetaTrader 5    ${res.mt5 ? C.g + 'siap' : C.r + 'belum'}${C.x}`);
   if (process.platform !== 'darwin') warn('Ganti akun MT5 dan LaunchAgent saat ini baru untuk macOS (MT5 via Wine).');
   console.log(`\nJalankan: ${C.b}npm start${C.x} → http://localhost:4817/desk`);
@@ -345,4 +425,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(e => { console.error('\n' + e.message); process.exitCode = 1; });
-module.exports = { upsertEnv, probeMt5, probeOpenAI, planOf, readEnvToken, saveEnvToken, saveEnv, parseProviderChoice };
+module.exports = { upsertEnv, probeMt5, probeOpenAI, probeLocal, recommendLocal, planOf, readEnvToken, saveEnvToken, saveEnv, parseProviderChoice };
