@@ -320,6 +320,10 @@ async function handleAgent(req, res, u) {
     const t = desk.getThread(desk.load(), u.searchParams.get('id'));
     return t ? send(res, 200, { id: t.id, title: t.title, messages: t.messages, busy: agent.busy() }) : send(res, 404, { error: 'thread tidak ada' });
   }
+  if (req.method === 'GET' && u.pathname === '/api/agent/models') {
+    const c = agent.agentConfig();
+    return send(res, 200, { providers: c.providers.map(p => ({ id: p, ...agent.PROVIDERS[p] })), models: c.models, default: c.default });
+  }
   if (req.method !== 'POST') return send(res, 405, { error: 'method tidak didukung' });
   const body = await readJson(req);
   if (u.pathname === '/api/agent/stop') return send(res, 200, { stopped: agent.stop() });
@@ -334,26 +338,32 @@ async function handleAgent(req, res, u) {
   const ctx = body.context && desk.SYMBOL_RE.test(String(body.context.symbol || '')) ? {
     symbol: body.context.symbol, interval: String(body.context.interval || '').slice(0, 4), source: body.context.source === 'mt5' ? 'mt5' : 'bybit',
   } : {};
-  const model = agent.MODELS[body.model] ? body.model : 'opus';
+  const cfg = agent.agentConfig(); // hanya model dari provider yang dipilih di setup
+  const model = cfg.models.some(m => m.key === body.model) ? body.model : cfg.default;
+  const provider = agent.MODELS[model].provider;
 
   let db = desk.load();
   let thread = body.threadId ? desk.getThread(db, body.threadId) : null;
   if (!thread) thread = desk.createThread(db, message.split('\n')[0]);
+  // Sesi CLI per provider: sesi Claude tidak bisa dilanjutkan oleh Codex dan sebaliknya.
+  const sessions = { ...(thread.sessionId ? { claude: thread.sessionId } : {}), ...(thread.sessions || {}) };
+  const sessionId = sessions[provider] || null;
+  const history = sessionId ? null : thread.messages.slice(-6).filter(m => m.text && !m.error).map(m => ({ role: m.role, text: m.text }));
   desk.pushMessage(thread, { role: 'user', text: message, context: ctx });
-  const threadId = thread.id, sessionId = thread.sessionId;
+  const threadId = thread.id;
   desk.save(db);
 
   res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
   const emit = ev => { if (!res.writableEnded) res.write(`data: ${JSON.stringify(ev)}\n\n`); };
   emit({ type: 'thread', threadId });
   const started = agent.run({
-    message, model, sessionId, context: ctx, deskUrl: `http://127.0.0.1:${PORT}`,
+    message, model, sessionId, history, context: ctx, deskUrl: `http://127.0.0.1:${PORT}`,
     onEvent(ev) {
       if (ev.type !== 'done') return emit(ev);
       db = desk.load();
       const t = desk.getThread(db, threadId);
       if (t) {
-        if (ev.sessionId && !ev.error) t.sessionId = ev.sessionId;
+        if (ev.sessionId && !ev.error) t.sessions = { ...sessions, ...(t.sessions || {}), [provider]: ev.sessionId };
         desk.pushMessage(t, { role: 'assistant', text: ev.text, tools: ev.tools, toolErrors: ev.toolErrors, error: ev.error, costUsd: ev.costUsd, model });
       }
       desk.addRun(db, {

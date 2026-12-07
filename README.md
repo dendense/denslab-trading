@@ -42,7 +42,7 @@ Membaca chart lewat screenshot membakar token, dan AI tetap menebak angka dari p
 ## Isi
 
 - **Dashboard analisa** (`/`): candlestick live Bybit dengan EMA 20/50/200, VWAP, support/resistance, statistik 24 jam + funding, bias teknikal -6..+6 dengan alasan per poin, overlay **BBMA OA** (Extreme, MHV, re-entry, cek multi-timeframe), rencana level, dan pembatas sesi Tokyo/London/New York (WIB).
-- **Desk + agent Hana** (`/desk`): tab chart, chat dengan **Hana**, trader profesional (fundamental, fisikal, teknikal) yang personanya diatur di [`agent/SOUL.md`](agent/SOUL.md) dan hanya memproses topik trading. Sebelum memberi entry model, Hana membaca kalender ForexFactory dan berita bisnis. Berjalan lewat `claude -p` (akun Claude milikmu), dengan 16 tools yang memberi agent **angka** (OHLCV ringkas, indikator, struktur HH/LH/HL/LL), bukan gambar. Plan, zona, panah, dan label digambar langsung di chart.
+- **Desk + agent Hana** (`/desk`): tab chart, chat dengan **Hana**, trader profesional (fundamental, fisikal, teknikal) yang personanya diatur di [`agent/SOUL.md`](agent/SOUL.md) dan hanya memproses topik trading. Sebelum memberi entry model, Hana membaca kalender ForexFactory dan berita bisnis. Berjalan lewat `claude -p` (akun Claude milikmu) atau `codex exec` (akun ChatGPT milikmu), dengan 16 tools yang memberi agent **angka** (OHLCV ringkas, indikator, struktur HH/LH/HL/LL), bukan gambar. Plan, zona, panah, dan label digambar langsung di chart.
 - **MetaTrader 5 lewat MCP bawaan**: chart broker (mis. `XAUUSDm`, `USTECm`), saldo/equity/margin, posisi, dan pemilih akun dari riwayat login terminal. Hanya 22 tool MT5 read-only yang diizinkan.
 - **Order dengan rem**: proposal order wajib SL, kedaluwarsa 15 menit, dicek `trade_check_*` (fail-closed), dan baru terkirim setelah kamu klik Konfirmasi.
 - **Auto trading khusus demo**: plan yang ditandai "Ikut" dieksekusi saat harga masuk zona, dengan lot dari risiko %, maks posisi, dan batas rugi harian. Jeda otomatis di akun real.
@@ -67,7 +67,9 @@ npm run setup
 
 Wizard memeriksa Node.js, CLI Claude, dan MetaTrader 5, lalu memandu yang belum siap:
 
-- **Agent Claude** memakai akun Claude **milikmu sendiri**. Kalau belum login, wizard membuka `claude auth login` di browser. Bisa pakai langganan Claude atau Anthropic Console (API). `ANTHROPIC_API_KEY` di environment juga diterima.
+- **Agent AI**: pilih **Claude**, **ChatGPT**, atau keduanya, lalu model default (Claude Opus/Sonnet/Haiku, GPT-6.2 Sol/Astra, GPT-6 Luna). Pilihan disimpan ke `.env` (`AGENT_PROVIDER`, `AGENT_MODEL`) dan bisa diganti per pesan di dropdown chat.
+  - **Claude** memakai akun Claude **milikmu sendiri** lewat `claude -p`. Kalau belum login, wizard membuka `claude auth login` di browser. Bisa pakai langganan Claude atau Anthropic Console (API). `ANTHROPIC_API_KEY` di environment juga diterima.
+  - **ChatGPT** memakai akun ChatGPT **milikmu sendiri** lewat Codex CLI (`codex exec`). Wizard menawarkan `npm i -g @openai/codex` dan `codex login`. Tool shell Codex dimatikan, sandbox read-only, dan run langsung dihentikan bila Codex tetap mencoba menjalankan perintah atau mengubah file.
 - **MetaTrader 5** memakai terminal dan token MCP **milikmu sendiri**. Di MT5 (build 6275+), buka **Tools → Options → MCP**, centang *Enable internal server* (`http://127.0.0.1:22346/mcp`), lalu klik **Copy**. Tempel token di wizard. Ketikanmu tidak ditampilkan di layar, token dites ke MT5, lalu disimpan ke `.env` dengan izin `600`.
 
 Dashboard Bybit tidak butuh akun apa pun. Agent dan MT5 opsional. `npm run setup -- --check` hanya memeriksa tanpa bertanya atau menulis apa pun.
@@ -261,7 +263,7 @@ lib/
   xsection.js        Riset faktor cross-sectional (ide dari HKUDS/Vibe-Trading)
   desk.js            Penyimpanan Desk: plan, gambar, alert, journal, proposal, thread, run
   desk-tools.js      Tools agent (data chart sebagai teks) + handler
-  agent.js           Runner agent Hana `claude -p` (SOUL.md + aturan tetap, stream-json → SSE)
+  agent.js           Runner agent Hana: `claude -p` / `codex exec` (SOUL.md + aturan tetap, JSON stream → SSE)
   calendar.js        Kalender ekonomi ForexFactory (feed resmi, cache 30 menit)
   mt5.js             Client MCP MT5: whitelist read-only, candle/quote/akun/posisi, kirim order
   mt5-accounts.js    Daftar akun dari riwayat login MT5 + ganti akun (restart terminal)
@@ -289,7 +291,7 @@ test/
   autotrade.test.js  Tes auto trading demo (akun real tidak pernah mengirim order)
   setup.test.js      Tes wizard setup: tulis .env (izin 600), probe MCP MT5
 scripts/
-  setup.js           Wizard `npm run setup`: Node, login Claude, token MCP MT5
+  setup.js           Wizard `npm run setup`: Node, provider AI (Claude/ChatGPT) + model, token MCP MT5
   launchagent.sh     Server sebagai LaunchAgent macOS
   readme-assets.js   Gambar README
 data/                Data lokal: paper, bot, desk, agent (tidak masuk git)

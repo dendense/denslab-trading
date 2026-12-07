@@ -703,7 +703,7 @@ function renderDock() {
       r.usage ? `${((r.usage.input || 0) + (r.usage.cacheRead || 0) + (r.usage.cacheWrite || 0)).toLocaleString()} / ${(r.usage.output || 0).toLocaleString()}` : '-',
       r.costUsd != null ? '$' + r.costUsd.toFixed(3) : '-', r.error ? { t: r.error, cls: 'neg wrap' } : statusChip('done'),
     ])));
-    body.append(el('div', '*Estimasi biaya setara API dari CLI. Dengan langganan Claude, ini memakai kuota langganan, bukan tagihan per token.', 'muted formrow'));
+    body.append(el('div', '*Estimasi biaya setara API dari CLI Claude. Dengan langganan Claude atau ChatGPT, run memakai kuota langganan, bukan tagihan per token. Codex tidak melaporkan biaya.', 'muted formrow'));
   }
 }
 async function setPlanAuto(p, auto) {
@@ -952,7 +952,22 @@ async function send() {
 }
 $('sendBtn').onclick = send;
 $('input').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } };
-$('modelSel').value = store.get('desk-model', 'opus');
+// Model dari provider yang dipilih di `npm run setup` (Claude dan/atau ChatGPT).
+async function loadModels() {
+  const sel = $('modelSel');
+  try {
+    const r = await api('/api/agent/models');
+    sel.innerHTML = '';
+    for (const p of r.providers) {
+      const list = r.models.filter(m => m.provider === p.id);
+      const parent = r.providers.length > 1 ? sel.appendChild(Object.assign(document.createElement('optgroup'), { label: p.label })) : sel;
+      for (const m of list) parent.append(Object.assign(document.createElement('option'), { value: m.key, textContent: r.providers.length > 1 ? m.label.replace(/^Claude /, '') : m.label }));
+    }
+    const saved = store.get('desk-model', '');
+    sel.value = r.models.some(m => m.key === saved) ? saved : r.default;
+  } catch (e) { /* server lama: biarkan server memilih default */ }
+}
+loadModels();
 $('modelSel').onchange = e => store.set('desk-model', e.target.value);
 
 // ===== Status MT5 + akun =====
