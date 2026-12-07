@@ -150,6 +150,122 @@ t('CLI agent: tanpa Bash/Edit, MCP strict, setting user tidak dimuat', () => {
   assert.ok(!Object.keys(env).some(k => k.startsWith('CLAUDE_CODE_')));
 });
 
+t('Codex CLI: shell mati, sandbox read-only, config user diabaikan, prompt setelah --', () => {
+  const args = agent.buildCodexArgs({ prompt: '-tanya', model: 'gpt-6.2-sol', sessionId: 'sesi-1', context: { symbol: 'XAUUSDm' }, deskUrl: 'http://127.0.0.1:4817' });
+  const cfg = args.filter((a, i) => args[i - 1] === '-c');
+  assert.strictEqual(args[0], 'exec');
+  assert.ok(args.includes('--json') && args.includes('--ignore-user-config') && args.includes('--skip-git-repo-check'));
+  assert.strictEqual(args[args.indexOf('--sandbox') + 1], 'read-only');
+  assert.strictEqual(args[args.indexOf('--model') + 1], 'gpt-6.2-sol');
+  assert.ok(cfg.includes('features.shell_tool=false') && cfg.includes('approval_policy="never"'));
+  assert.ok(!args.some(a => /danger|yolo|bypass|workspace-write/.test(a)));
+  assert.deepStrictEqual(args.slice(-4), ['resume', 'sesi-1', '--', '-tanya']);
+  const dev = cfg.find(c => c.startsWith('developer_instructions='));
+  assert.strictEqual(JSON.parse(dev.slice('developer_instructions='.length)), agent.systemPrompt());
+  assert.ok(cfg.some(c => /^mcp_servers\.denslab\.env=\{DESK_URL="http:\/\/127\.0\.0\.1:4817",DESK_CONTEXT=/.test(c)));
+  // Model Claude tidak pernah diteruskan ke Codex
+  const a2 = agent.buildCodexArgs({ prompt: 'x', model: 'opus', context: {}, deskUrl: 'u' });
+  assert.strictEqual(a2[a2.indexOf('--model') + 1], 'gpt-6.2-sol');
+  assert.ok(!a2.includes('resume'));
+});
+
+// CLI palsu: mencetak event JSONL dari CODEX_FAKE_EVENTS lalu keluar.
+function fakeCodex(events) {
+  const f = path.join(TMP, `codex-${Math.random().toString(36).slice(2)}.js`);
+  fs.writeFileSync(f, `#!${process.execPath}\nconst ev=${JSON.stringify(events)};let i=0;const t=setInterval(()=>{if(i>=ev.length){clearInterval(t);return;}process.stdout.write(JSON.stringify(ev[i++])+'\\n');},5);\n`, { mode: 0o755 });
+  return f;
+}
+const runAgent = opts => new Promise(resolve => {
+  const evs = [];
+  const r = agent.run({ ...opts, deskUrl: 'http://127.0.0.1:1', onEvent: ev => { evs.push(ev); if (ev.type === 'done') resolve(evs); } });
+  if (r.error) resolve([{ type: 'done', error: r.error }]);
+});
+
+t('Codex CLI: event JSONL jadi event chat (tool, teks, sesi, token)', async () => {
+  process.env.CODEX_BIN = fakeCodex([
+    { type: 'thread.started', thread_id: 'th-9' },
+    { type: 'turn.started' },
+    { type: 'item.started', item: { id: 'i1', type: 'mcp_tool_call', server: 'denslab', tool: 'get_candles', arguments: { symbol: 'XAUUSDm', timeframe: 'H1' }, status: 'in_progress' } },
+    { type: 'item.completed', item: { id: 'i1', type: 'mcp_tool_call', server: 'denslab', tool: 'get_candles', status: 'completed' } },
+    { type: 'item.completed', item: { id: 'i2', type: 'web_search', query: 'gold news' } },
+    { type: 'item.completed', item: { id: 'i3', type: 'mcp_tool_call', tool: 'create_plan', status: 'failed', error: { message: 'x' } } },
+    { type: 'item.completed', item: { id: 'i4', type: 'agent_message', text: 'Tren H1 naik.' } },
+    { type: 'turn.completed', usage: { input_tokens: 100, cached_input_tokens: 40, output_tokens: 20 } },
+  ]);
+  const evs = await runAgent({ message: 'analisa', model: 'gpt-6.2-sol', context: {} });
+  const done = evs.find(e => e.type === 'done');
+  assert.strictEqual(done.error, null);
+  assert.strictEqual(done.provider, 'codex');
+  assert.strictEqual(done.text, 'Tren H1 naik.');
+  assert.strictEqual(done.sessionId, 'th-9');
+  assert.deepStrictEqual(done.tools, ['get_candles', 'WebSearch', 'create_plan']);
+  assert.strictEqual(done.toolErrors, 1);
+  assert.deepStrictEqual(done.usage, { input: 100, output: 20, cacheRead: 40, cacheWrite: null });
+  assert.strictEqual(evs.find(e => e.type === 'tool').input, 'symbol=XAUUSDm timeframe=H1');
+  assert.ok(evs.some(e => e.type === 'tool_result' && e.id === 'i1' && e.ok));
+});
+
+t('Codex CLI: percobaan shell menghentikan run (tripwire)', async () => {
+  process.env.CODEX_BIN = fakeCodex([
+    { type: 'thread.started', thread_id: 'th-x' },
+    { type: 'item.started', item: { id: 'c1', type: 'command_execution', command: 'cat .env', status: 'in_progress' } },
+    { type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'isi env...' } },
+    { type: 'turn.completed', usage: {} },
+  ]);
+  const done = (await runAgent({ message: 'x', model: 'gpt-6.2-sol', context: {} })).find(e => e.type === 'done');
+  assert.ok(/shell; run dihentikan/.test(done.error), done.error);
+  assert.ok(!/isi env/.test(done.text));
+});
+
+t('Codex CLI: belum login dan CLI tidak ada diberi pesan jelas', async () => {
+  process.env.CODEX_BIN = fakeCodex([{ type: 'turn.failed', error: { message: 'unexpected status 401 Unauthorized' } }]);
+  let done = (await runAgent({ message: 'x', model: 'gpt-6.2-sol', context: {} })).find(e => e.type === 'done');
+  assert.ok(/codex login/.test(done.error), done.error);
+  process.env.CODEX_BIN = path.join(TMP, 'tidak-ada-codex');
+  done = (await runAgent({ message: 'x', model: 'gpt-6.2-sol', context: {} })).find(e => e.type === 'done');
+  assert.ok(/npm i -g @openai\/codex/.test(done.error), done.error);
+  delete process.env.CODEX_BIN;
+});
+
+t('Codex CLI: CODEX_API_KEY diteruskan ke proses Codex', async () => {
+  const f = path.join(TMP, `codex-env.js`);
+  fs.writeFileSync(f, `#!${process.execPath}\nconsole.log(JSON.stringify({type:'thread.started',thread_id:'t'}));console.log(JSON.stringify({type:'item.completed',item:{id:'a',type:'agent_message',text:'key='+(process.env.CODEX_API_KEY||'-')}}));console.log(JSON.stringify({type:'turn.completed',usage:{}}));\n`, { mode: 0o755 });
+  process.env.CODEX_BIN = f; process.env.CODEX_API_KEY = 'sk-tes';
+  try {
+    const done = (await runAgent({ message: 'x', model: 'gpt-6-luna', context: {} })).find(e => e.type === 'done');
+    assert.strictEqual(done.text, 'key=sk-tes');
+  } finally { delete process.env.CODEX_BIN; delete process.env.CODEX_API_KEY; }
+});
+
+t('pindah provider: riwayat thread ditempel ke prompt sesi baru', () => {
+  const p = agent.framePrompt('lanjut', { symbol: 'BTCUSDT', interval: '60' }, [{ role: 'user', text: 'analisa btc' }, { role: 'assistant', text: 'bullish' }]);
+  assert.ok(/User: analisa btc\nHana: bullish/.test(p));
+  assert.ok(p.endsWith('[Chart aktif user: BTCUSDT H1 · sumber bybit]\nlanjut'));
+  assert.strictEqual(agent.framePrompt('hai', {}), 'hai');
+});
+
+t('agentConfig: provider & model dari .env, model asing ditolak', () => {
+  const f = path.join(TMP, 'agent.env');
+  const saved = { p: process.env.AGENT_PROVIDER, m: process.env.AGENT_MODEL };
+  delete process.env.AGENT_PROVIDER; delete process.env.AGENT_MODEL;
+  try {
+    fs.writeFileSync(f, 'AGENT_PROVIDER=codex\nAGENT_MODEL=gpt-6-luna\n');
+    let c = agent.agentConfig(f);
+    assert.deepStrictEqual(c.providers, ['codex']);
+    assert.strictEqual(c.default, 'gpt-6-luna');
+    assert.ok(c.models.every(m => m.provider === 'codex'));
+    fs.writeFileSync(f, 'AGENT_PROVIDER=claude,codex\nAGENT_MODEL=opus\n');
+    c = agent.agentConfig(f);
+    assert.strictEqual(c.models.length, 6);
+    fs.writeFileSync(f, 'AGENT_PROVIDER=claude\nAGENT_MODEL=gpt-6-luna\n'); // model dari provider yang tidak dipilih
+    assert.strictEqual(agent.agentConfig(f).default, 'opus');
+    assert.deepStrictEqual(agent.agentConfig(path.join(TMP, 'tidak-ada.env')).providers, ['claude']);
+  } finally {
+    if (saved.p != null) process.env.AGENT_PROVIDER = saved.p;
+    if (saved.m != null) process.env.AGENT_MODEL = saved.m;
+  }
+});
+
 t('Hana: soul dimuat, aturan tetap ditempel SETELAH soul', () => {
   const s = agent.systemPrompt();
   assert.ok(/Hana/.test(s) && /ForexFactory/.test(s));

@@ -2,7 +2,9 @@
 'use strict';
 // Wizard setup awal: `npm run setup`.
 //   1. Node.js 18+.
-//   2. Claude Code CLI terpasang dan login dengan akun Claude milik user sendiri (atau ANTHROPIC_API_KEY).
+//   2. Agent AI: pilih Claude (Claude Code CLI, akun Claude milik user atau ANTHROPIC_API_KEY), ChatGPT
+//      (Codex CLI, login akun ChatGPT milik user), atau keduanya, plus model default. Disimpan ke .env sebagai
+//      AGENT_PROVIDER dan AGENT_MODEL.
 //   3. Token MCP MetaTrader 5 milik user: ditempel (input tersembunyi), dites ke MT5 lokal, lalu disimpan
 //      ke .env dengan izin 600. Token tidak pernah dicetak dan hanya dikirim ke endpoint MT5 lokal.
 // `npm run setup -- --check` hanya memeriksa tanpa bertanya atau menulis (juga otomatis bila bukan terminal).
@@ -10,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 const { cleanToken } = require('../lib/mt5');
-const { childEnv } = require('../lib/agent');
+const { childEnv, agentConfig, readEnvKey, modelsFor, codexPlanType, FREE_PLANS, MODELS, PROVIDERS } = require('../lib/agent');
 
 const ROOT = path.join(__dirname, '..');
 const args = process.argv.slice(2);
@@ -18,6 +20,7 @@ const opt = k => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : null
 const ENV_FILE = path.resolve(opt('--env') || path.join(ROOT, '.env'));
 const MT5_URL = process.env.MT5_MCP_URL || 'http://127.0.0.1:22346/mcp';
 const CLAUDE_BIN = process.env.CLAUDE_BIN || 'claude';
+const CODEX_BIN = process.env.CODEX_BIN || 'codex';
 const INTERACTIVE = !args.includes('--check') && process.stdin.isTTY && process.stdout.isTTY;
 
 const C = process.stdout.isTTY ? { g: '\x1b[32m', r: '\x1b[31m', y: '\x1b[33m', d: '\x1b[2m', b: '\x1b[1m', x: '\x1b[0m' } : { g: '', r: '', y: '', d: '', b: '', x: '' };
@@ -43,15 +46,17 @@ function upsertEnv(text, key, value) {
   return text + (text && !text.endsWith('\n') ? '\n' : '') + `${key}=${value}\n`;
 }
 
-function saveEnvToken(file, token) {
+function saveEnv(file, pairs) {
   let text = '';
   if (fs.existsSync(file)) text = fs.readFileSync(file, 'utf8');
   else { const ex = path.join(ROOT, '.env.example'); if (fs.existsSync(ex)) text = fs.readFileSync(ex, 'utf8'); }
+  for (const [k, v] of Object.entries(pairs)) text = upsertEnv(text, k, v);
   const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, upsertEnv(text, 'MT5_MCP_TOKEN', token), { mode: 0o600 });
+  fs.writeFileSync(tmp, text, { mode: 0o600 });
   fs.renameSync(tmp, file);
   fs.chmodSync(file, 0o600);
 }
+const saveEnvToken = (file, token) => saveEnv(file, { MT5_MCP_TOKEN: token });
 
 // ---------- MT5 ----------
 // Hasil: 'ok' | 'unauthorized' | 'down' | 'error:<pesan>'
@@ -79,6 +84,38 @@ function claudeStatus() {
   let auth = null;
   try { auth = JSON.parse(s.stdout); } catch (e) { /* CLI lama tanpa `auth status` */ }
   return { installed: true, version: v.stdout.trim().split('\n')[0], auth };
+}
+
+// ---------- Codex (ChatGPT) ----------
+function codexStatus() {
+  const env = childEnv();
+  const v = spawnSync(CODEX_BIN, ['--version'], { env, encoding: 'utf8', timeout: 20000 });
+  if (v.error || v.status !== 0) return { installed: false };
+  const s = spawnSync(CODEX_BIN, ['login', 'status'], { env, encoding: 'utf8', timeout: 20000 });
+  const line = `${s.stdout || ''}\n${s.stderr || ''}`.split('\n').map(x => x.trim()).find(Boolean) || '';
+  return { installed: true, version: v.stdout.trim().split('\n')[0], loggedIn: s.status === 0 && !/not logged in/i.test(line), method: line };
+}
+
+// API key OpenAI (opsi tanpa langganan ChatGPT). Hanya dikirim ke api.openai.com. 'ok' | 'unauthorized' | 'error:<pesan>'
+async function probeOpenAI(key, url = process.env.OPENAI_PROBE_URL || 'https://api.openai.com/v1/models') {
+  try {
+    const res = await fetch(url, { headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(10000) });
+    await res.text().catch(() => '');
+    if (res.status === 401) return 'unauthorized';
+    return res.ok ? 'ok' : `error:HTTP ${res.status}`;
+  } catch (e) { return `error:${(e.cause && e.cause.message) || e.message}`; }
+}
+// Jenis paket → yang dipakai filter model: free (Free/Go) | paid | api | null (tidak diketahui).
+const planOf = t => !t ? null : t === 'api' ? 'api' : FREE_PLANS.has(t) ? 'free' : 'paid';
+const PLAN_LABEL = { free: 'ChatGPT Free/Go', paid: 'ChatGPT berbayar', api: 'API key OpenAI' };
+
+// "1,2" / "3" → daftar provider. Kosong = pilihan sekarang.
+function parseProviderChoice(a, current) {
+  const t = String(a || '').trim();
+  if (!t) return current;
+  if (t === '3') return ['claude', 'codex'];
+  const out = [...new Set(t.split(/[\s,]+/).map(x => ({ 1: 'claude', 2: 'codex' })[x]).filter(Boolean))];
+  return out.length ? out : current;
 }
 
 // ---------- input ----------
@@ -125,7 +162,7 @@ async function stepNode() {
 }
 
 async function stepClaude() {
-  head('2. Agent Claude (akun Claude milikmu sendiri)');
+  head('   Claude (akun Claude milikmu sendiri)');
   let st = claudeStatus();
   if (!st.installed) {
     bad(`CLI \`${CLAUDE_BIN}\` tidak ditemukan`);
@@ -149,6 +186,106 @@ async function stepClaude() {
   bad('Belum login');
   info(`Jalankan \`${CLAUDE_BIN} auth login\` (atau \`${CLAUDE_BIN}\` lalu /login), atau set ANTHROPIC_API_KEY.`);
   return false;
+}
+
+// Hasil: { ready, plan } dengan plan free | paid | api | null.
+async function stepCodex() {
+  head('   ChatGPT lewat Codex CLI (akun ChatGPT atau API key milikmu sendiri)');
+  let st = codexStatus();
+  if (!st.installed) {
+    bad(`CLI \`${CODEX_BIN}\` tidak ditemukan`);
+    if (INTERACTIVE && await yes('  Pasang Codex CLI sekarang (npm i -g @openai/codex)?', true)) {
+      await runInherit('npm', ['i', '-g', '@openai/codex']);
+      st = codexStatus();
+    }
+    if (!st.installed) {
+      info('Pasang: npm i -g @openai/codex (atau brew install --cask codex), lalu jalankan setup ini lagi.');
+      info('Atau set CODEX_BIN ke lokasi CLI-nya.');
+      return { ready: false, plan: null };
+    }
+  }
+  ok(`Codex CLI ${st.version}`);
+
+  // 1) API key OpenAI yang sudah tersimpan (di .env atau environment).
+  const key = readEnvKey('CODEX_API_KEY', ENV_FILE);
+  if (key) {
+    const r = await probeOpenAI(key);
+    if (r === 'ok') ok('API key OpenAI valid (bayar per token, semua model)');
+    else if (r === 'unauthorized') bad('API key OpenAI ditolak (401)');
+    else warn(`API key OpenAI belum bisa dites: ${r.slice(6)}`);
+    if (r !== 'unauthorized' && (!INTERACTIVE || !await yes('  Ganti cara login Codex?', false))) return { ready: true, plan: 'api' };
+    if (!INTERACTIVE) return { ready: false, plan: null };
+    if (!process.env.CODEX_API_KEY) saveEnv(ENV_FILE, { CODEX_API_KEY: '' }); // key lama tidak dipakai lagi
+  } else if (st.loggedIn) {
+    // 2) Login akun ChatGPT yang sudah ada (juga dipakai aplikasi Codex).
+    const plan = planOf(codexPlanType());
+    ok(`Login: ${st.method || 'ok'}${plan ? ' · ' + PLAN_LABEL[plan] : ''}`);
+    if (!INTERACTIVE || !await yes('  Pakai API key OpenAI sebagai gantinya?', false)) return { ready: true, plan: plan || await askPlan() };
+  }
+  if (!INTERACTIVE) {
+    bad('Belum login');
+    info(`Jalankan \`npm run setup\` di terminal, atau \`${CODEX_BIN} login\` (Sign in with ChatGPT).`);
+    return { ready: false, plan: null };
+  }
+
+  info('1) Login akun ChatGPT di browser (Free/Go juga bisa: model GPT-6 Luna)');
+  info('2) Tempel API key OpenAI (tanpa langganan; bayar per token di platform.openai.com)');
+  if ((await ask('  Pilih [1] ')) !== '2') {
+    if (!st.loggedIn) { await runInherit(CODEX_BIN, ['login']); st = codexStatus(); }
+    if (!st.loggedIn) { bad('Belum login'); info(`Jalankan \`${CODEX_BIN} login\` lalu ulangi setup.`); return { ready: false, plan: null }; }
+    const plan = planOf(codexPlanType());
+    ok(`Login: ${st.method || 'ok'}${plan ? ' · ' + PLAN_LABEL[plan] : ''}`);
+    return { ready: true, plan: plan || await askPlan() };
+  }
+  info('Buat key di https://platform.openai.com/api-keys. Ketikan tidak ditampilkan. Enter kosong = batal.');
+  for (let i = 0; i < 3; i++) {
+    const k = (await askSecret('  API key OpenAI: ')).trim().replace(/^Bearer\s+/i, '');
+    if (!k) { warn('Dibatalkan; tidak ada yang disimpan'); return { ready: false, plan: null }; }
+    info(`(${k.length} karakter diterima)`);
+    const r = await probeOpenAI(k);
+    if (r === 'unauthorized') { bad('Ditolak OpenAI (401). Salin ulang key-nya.'); continue; }
+    saveEnv(ENV_FILE, { CODEX_API_KEY: k });
+    if (r === 'ok') ok(`API key valid dan disimpan ke ${shown(ENV_FILE)} (izin 600)`);
+    else warn(`API key disimpan ke ${shown(ENV_FILE)} tanpa dites (${r.slice(6)})`);
+    return { ready: true, plan: 'api' };
+  }
+  bad('Tiga kali ditolak; key tidak disimpan');
+  return { ready: false, plan: null };
+}
+
+// Paket tidak terbaca dari login (mis. kredensial di keyring): tanya user.
+async function askPlan() {
+  if (!INTERACTIVE) return null;
+  return (await ask('  Paket ChatGPT-mu: 1) Free/Go  2) Plus/Pro/Business? [1] ')) === '2' ? 'paid' : 'free';
+}
+
+async function stepAgent() {
+  head('2. Agent AI (Hana)');
+  const cfg = agentConfig(ENV_FILE);
+  let providers = cfg.providers, model = cfg.default;
+  const name = p => `${PROVIDERS[p].label} (${PROVIDERS[p].cli})`;
+  if (INTERACTIVE) {
+    info('1) Claude  ·  2) ChatGPT  ·  3) keduanya (bisa diganti di dropdown chat)');
+    providers = parseProviderChoice(await ask(`  Pakai AI apa? [${providers.length > 1 ? 3 : providers[0] === 'codex' ? 2 : 1}] `), providers);
+  } else info(`Provider: ${providers.map(name).join(' + ')}`);
+  let ready = true, plan = cfg.codexPlan;
+  for (const p of providers) {
+    if (p === 'codex') { const r = await stepCodex(); ready = r.ready && ready; plan = r.plan || plan; }
+    else ready = await stepClaude() && ready;
+  }
+
+  const models = modelsFor(providers, plan);
+  if (!models.some(m => m.key === model)) model = models.some(m => m.key === PROVIDERS[providers[0]].defaultModel) ? PROVIDERS[providers[0]].defaultModel : models[0].key;
+  if (providers.includes('codex') && plan === 'free') info('Akun ChatGPT Free/Go: hanya GPT-6 Luna. GPT-6.2 Sol/Astra butuh Plus/Pro atau API key.');
+  if (INTERACTIVE) {
+    head('   Model default');
+    models.forEach((m, i) => info(`${i + 1}) ${m.label}${m.key === model ? '  ← sekarang' : ''}`));
+    const a = Number(await ask(`  Pilih model default [${models.findIndex(m => m.key === model) + 1}] `));
+    if (a >= 1 && a <= models.length) model = models[a - 1].key;
+    saveEnv(ENV_FILE, { AGENT_PROVIDER: providers.join(','), AGENT_MODEL: model, ...(providers.includes('codex') ? { AGENT_CODEX_PLAN: plan || '' } : {}) });
+    ok(`Disimpan ke ${shown(ENV_FILE)}: ${providers.map(p => PROVIDERS[p].label).join(' + ')}, default ${MODELS[model].label}`);
+  } else info(`Model default: ${MODELS[model].label}`);
+  return { ready, providers, model };
 }
 
 async function stepMt5() {
@@ -194,11 +331,12 @@ async function stepMt5() {
 
 async function main() {
   console.log(`${C.b}Denslab Trading · setup${C.x}${INTERACTIVE ? '' : `  ${C.d}(mode cek, tanpa menulis)${C.x}`}`);
-  const res = { node: await stepNode(), claude: await stepClaude(), mt5: await stepMt5() };
+  const res = { node: await stepNode(), agent: await stepAgent(), mt5: await stepMt5() };
 
   head('Ringkasan');
   console.log(`  Dashboard Bybit ${C.g}siap${C.x} (data publik, tanpa akun)`);
-  console.log(`  Agent Claude    ${res.claude ? C.g + 'siap' : C.r + 'belum'}${C.x}`);
+  const ag = res.agent;
+  console.log(`  Agent AI        ${ag.ready ? C.g + 'siap' : C.r + 'belum'}${C.x}  ${C.d}${ag.providers.map(p => PROVIDERS[p].label).join(' + ')} · default ${MODELS[ag.model].label}${C.x}`);
   console.log(`  MetaTrader 5    ${res.mt5 ? C.g + 'siap' : C.r + 'belum'}${C.x}`);
   if (process.platform !== 'darwin') warn('Ganti akun MT5 dan LaunchAgent saat ini baru untuk macOS (MT5 via Wine).');
   console.log(`\nJalankan: ${C.b}npm start${C.x} → http://localhost:4817/desk`);
@@ -207,4 +345,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(e => { console.error('\n' + e.message); process.exitCode = 1; });
-module.exports = { upsertEnv, probeMt5, readEnvToken, saveEnvToken };
+module.exports = { upsertEnv, probeMt5, probeOpenAI, planOf, readEnvToken, saveEnvToken, saveEnv, parseProviderChoice };

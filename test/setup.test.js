@@ -6,7 +6,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
-const { upsertEnv, probeMt5, readEnvToken, saveEnvToken } = require('../scripts/setup');
+const { upsertEnv, probeMt5, probeOpenAI, planOf, readEnvToken, saveEnvToken, saveEnv, parseProviderChoice } = require('../scripts/setup');
+const agent = require('../lib/agent');
 const { cleanToken } = require('../lib/mt5');
 
 let n = 0;
@@ -40,6 +41,57 @@ t('saveEnvToken membuat .env dari .env.example bila belum ada', () => {
   const txt = fs.readFileSync(f, 'utf8');
   assert.ok(/BYBIT_BASE_URL=/.test(txt));
   assert.strictEqual(readEnvToken(f), 'tok-xyz');
+});
+
+t('saveEnv menyimpan pilihan agent tanpa mengubah token MT5', () => {
+  const f = path.join(tmp, 'agent.env');
+  fs.writeFileSync(f, 'MT5_MCP_TOKEN=tok\nAGENT_MODEL=opus\n');
+  saveEnv(f, { AGENT_PROVIDER: 'claude,codex', AGENT_MODEL: 'gpt-6.2-sol' });
+  assert.strictEqual(fs.readFileSync(f, 'utf8'), 'MT5_MCP_TOKEN=tok\nAGENT_MODEL=gpt-6.2-sol\nAGENT_PROVIDER=claude,codex\n');
+  assert.strictEqual(fs.statSync(f).mode & 0o777, 0o600);
+});
+
+t('parseProviderChoice: 1 Claude, 2 ChatGPT, 3 keduanya, kosong tetap', () => {
+  assert.deepStrictEqual(parseProviderChoice('1', ['codex']), ['claude']);
+  assert.deepStrictEqual(parseProviderChoice('2', ['claude']), ['codex']);
+  assert.deepStrictEqual(parseProviderChoice('3', ['claude']), ['claude', 'codex']);
+  assert.deepStrictEqual(parseProviderChoice('', ['codex']), ['codex']);
+  assert.deepStrictEqual(parseProviderChoice('x', ['claude']), ['claude']);
+});
+
+t('paket ChatGPT: Free/Go hanya GPT-6 Luna, berbayar/API semua model', () => {
+  assert.strictEqual(planOf('free'), 'free'); assert.strictEqual(planOf('go'), 'free');
+  assert.strictEqual(planOf('plus'), 'paid'); assert.strictEqual(planOf('api'), 'api'); assert.strictEqual(planOf(null), null);
+  assert.deepStrictEqual(agent.modelsFor(['codex'], 'free').map(m => m.key), ['gpt-6-luna']);
+  assert.strictEqual(agent.modelsFor(['codex'], 'api').length, 3);
+  assert.strictEqual(agent.modelsFor(['claude', 'codex'], 'free').length, 4);
+  const f = path.join(tmp, 'plan.env');
+  fs.writeFileSync(f, 'AGENT_PROVIDER=codex\nAGENT_CODEX_PLAN=free\nAGENT_MODEL=gpt-6.2-sol\n');
+  const saved = { p: process.env.AGENT_PROVIDER, m: process.env.AGENT_MODEL, c: process.env.AGENT_CODEX_PLAN };
+  delete process.env.AGENT_PROVIDER; delete process.env.AGENT_MODEL; delete process.env.AGENT_CODEX_PLAN;
+  try { assert.strictEqual(agent.agentConfig(f).default, 'gpt-6-luna'); } // model berbayar diganti Luna
+  finally { for (const [k, v] of [['AGENT_PROVIDER', saved.p], ['AGENT_MODEL', saved.m], ['AGENT_CODEX_PLAN', saved.c]]) if (v != null) process.env[k] = v; }
+});
+
+t('codexPlanType membaca klaim paket dari auth.json tanpa token lain', () => {
+  const home = path.join(tmp, 'codex-home'); fs.mkdirSync(home);
+  const jwt = p => ['x', Buffer.from(JSON.stringify(p)).toString('base64url'), 'sig'].join('.');
+  fs.writeFileSync(path.join(home, 'auth.json'), JSON.stringify({ tokens: { id_token: jwt({ 'https://api.openai.com/auth': { chatgpt_plan_type: 'go' } }) } }));
+  assert.strictEqual(agent.codexPlanType(home), 'go');
+  fs.writeFileSync(path.join(home, 'auth.json'), JSON.stringify({ OPENAI_API_KEY: 'sk-x', tokens: null }));
+  assert.strictEqual(agent.codexPlanType(home), 'api');
+  assert.strictEqual(agent.codexPlanType(path.join(tmp, 'tidak-ada')), null);
+});
+
+t('probeOpenAI: key benar ok, key salah unauthorized', async () => {
+  const srv = http.createServer((req, res) => { res.writeHead(req.headers.authorization === 'Bearer sk-benar' ? 200 : 401); res.end('{}'); });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${srv.address().port}/v1/models`;
+  try {
+    assert.strictEqual(await probeOpenAI('sk-benar', url), 'ok');
+    assert.strictEqual(await probeOpenAI('sk-salah', url), 'unauthorized');
+  } finally { await new Promise(r => srv.close(r)); }
+  assert.ok((await probeOpenAI('sk-benar', url)).startsWith('error:'));
 });
 
 t('cleanToken membuang kutip dan awalan Bearer dari tempelan', () => {

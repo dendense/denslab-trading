@@ -32,7 +32,7 @@ Keputusan yang mengikat ada di [DECISIONS.md](DECISIONS.md): D-12 sampai D-16.
 | Tab chart | Simbol Bybit (`BTCUSDT`) atau MT5 (`XAUUSDm`). Sumber ditebak dari nama: akhiran USDT/USDC/PERP = Bybit, selainnya = MT5 |
 | Chart | Waktu WIB. Plan: zona entry (oranye), SL (merah), TP (cyan), invalidasi. Gambar agent dan manual: garis, zona, trendline/panah, rectangle, fibonacci, label. Alert: garis putus-putus kuning |
 | Rail kiri | Tools gambar manual (lihat di bawah) |
-| Chat | Thread tersimpan; model Opus/Sonnet/Haiku; "Memakai N tool" bisa dibuka untuk melihat tool yang dipanggil |
+| Chat | Thread tersimpan; model Claude (Opus/Sonnet/Haiku) dan/atau ChatGPT (GPT-6.2 Sol/Astra, GPT-6 Luna) sesuai pilihan setup; ganti provider di tengah thread menempel riwayat singkat ke sesi baru; "Memakai N tool" bisa dibuka untuk melihat tool yang dipanggil |
 | Trade | Proposal order dari agent (Konfirmasi/Tolak) + posisi dan order terbuka di akun MT5 |
 | Plans | Semua plan, status, dan toggle "Auto demo" per plan MT5 |
 | Alerts | Alert harga (Bybit dan MT5), pasang manual atau oleh agent |
@@ -216,6 +216,8 @@ Kode: `lib/autotrade.js` (fungsi murni `decide()` dan `sizeLots()`, plus `tick()
 | `simbol X tidak ada di Market Watch MT5` | Akun ini memakai nama lain (Exness demo: akhiran `m`, mis. `XAUUSDm`) |
 | `trading is not permitted` | Algo Trading MT5 mati, atau Trading di Options → AI Assistant tidak diizinkan |
 | `CLI claude belum login` | Jalankan `claude` di terminal, lalu `/login` |
+| `CLI codex tidak ditemukan` / `Codex belum login` | `npm i -g @openai/codex`, lalu `codex login` (Sign in with ChatGPT), atau ulangi `npm run setup` |
+| `Codex mencoba menjalankan perintah shell` | Tripwire keamanan: Codex memanggil shell meski dimatikan. Ulangi pertanyaan, atau pakai model Claude |
 | Server mati setelah Mac sleep | Server dijalankan app lain (mis. preview Claude) yang ikut berhenti. Pasang `scripts/launchagent.sh install` agar dijaga launchd |
 | LaunchAgent restart terus (`last exit code = 1`) | Port sudah dipakai server lain. Cek `lsof -iTCP:4818 -sTCP:LISTEN`, hentikan server lama, lalu `scripts/launchagent.sh logs` |
 | Ganti akun tidak terhubung | Password akun tidak tersimpan di MT5; isi di jendela login MT5 |
