@@ -217,7 +217,8 @@ Kode: `lib/autotrade.js` (fungsi murni `decide()` dan `sizeLots()`, plus `tick()
 | `trading is not permitted` | Algo Trading MT5 mati, atau Trading di Options → AI Assistant tidak diizinkan |
 | `CLI claude belum login` | Jalankan `claude` di terminal, lalu `/login` |
 | `CLI codex tidak ditemukan` / `Codex belum login` | `npm i -g @openai/codex`, lalu `codex login` (Sign in with ChatGPT), atau ulangi `npm run setup` |
-| `Codex mencoba menjalankan perintah shell` | Tripwire keamanan: Codex memanggil shell meski dimatikan. Ulangi pertanyaan, atau pakai model Claude |
+| `Codex mencoba …; run dihentikan demi keamanan` | Tripwire: Codex memakai sesuatu selain tools Denslab/web search (shell, file, browser, tool MCP lain). Ulangi pertanyaan, atau pakai model Claude |
+| `Ollama tidak berjalan` / `Model … belum diunduh` | Buka Ollama (`brew services start ollama` atau `ollama serve`), lalu `ollama pull <model>`; atau ulangi `npm run setup` |
 | Server mati setelah Mac sleep | Server dijalankan app lain (mis. preview Claude) yang ikut berhenti. Pasang `scripts/launchagent.sh install` agar dijaga launchd |
 | LaunchAgent restart terus (`last exit code = 1`) | Port sudah dipakai server lain. Cek `lsof -iTCP:4818 -sTCP:LISTEN`, hentikan server lama, lalu `scripts/launchagent.sh logs` |
 | Ganti akun tidak terhubung | Password akun tidak tersimpan di MT5; isi di jendela login MT5 |

@@ -237,6 +237,56 @@ t('Codex CLI: CODEX_API_KEY diteruskan ke proses Codex', async () => {
   } finally { delete process.env.CODEX_BIN; delete process.env.CODEX_API_KEY; }
 });
 
+t('Codex: fitur berbahaya (komputer, browser, konektor, plugin) dimatikan', () => {
+  const args = agent.buildCodexArgs({ prompt: 'x', model: 'gpt-6-luna', context: {}, deskUrl: 'u' });
+  for (const f of ['shell_tool', 'computer_use', 'browser_use', 'browser_use_full_cdp_access', 'apps', 'plugins']) {
+    assert.ok(args.includes(`features.${f}=false`), f);
+  }
+});
+
+t('model lokal: --oss + runtime + nama model, tanpa web search', () => {
+  const args = agent.buildCodexArgs({ prompt: 'x', model: 'local', context: {}, deskUrl: 'u', local: { runtime: 'lmstudio', model: 'qwen3:4b' } });
+  const i = args.indexOf('--oss');
+  assert.ok(i > 0);
+  assert.deepStrictEqual(args.slice(i, i + 5), ['--oss', '--local-provider', 'lmstudio', '--model', 'qwen3:4b']);
+  assert.ok(args.includes('web_search="disabled"'));
+  assert.ok(args.includes('features.shell_tool=false') && args.includes('read-only'));
+});
+
+t('Codex: tripwire daftar putih (tool MCP lain, jenis item asing)', async () => {
+  for (const [item, re] of [
+    [{ id: 'x', type: 'mcp_tool_call', server: 'gmail', tool: 'send' }, /di luar Denslab \(gmail\)/],
+    [{ id: 'y', type: 'computer_use_call' }, /tidak diizinkan \(computer_use_call\)/],
+    [{ id: 'z', type: 'file_change' }, /mengubah file/],
+  ]) {
+    process.env.CODEX_BIN = fakeCodex([
+      { type: 'thread.started', thread_id: 't' },
+      { type: 'item.started', item },
+      { type: 'item.completed', item: { id: 'm', type: 'agent_message', text: 'bocor' } },
+      { type: 'turn.completed', usage: {} },
+    ]);
+    const done = (await runAgent({ message: 'x', model: 'gpt-6-luna', context: {} })).find(e => e.type === 'done');
+    assert.ok(re.test(done.error), done.error);
+    assert.strictEqual(done.text, '');
+  }
+  delete process.env.CODEX_BIN;
+});
+
+t('model lokal: runtime mati diberi pesan jelas', async () => {
+  const saved = { r: process.env.AGENT_LOCAL_RUNTIME, m: process.env.AGENT_LOCAL_MODEL };
+  process.env.AGENT_LOCAL_RUNTIME = 'ollama'; process.env.AGENT_LOCAL_MODEL = 'qwen3:4b';
+  process.env.CODEX_BIN = fakeCodex([{ type: 'turn.failed', error: { message: 'error sending request for url (http://localhost:11434/v1/responses)' } }]);
+  try {
+    const done = (await runAgent({ message: 'x', model: 'local', context: {} })).find(e => e.type === 'done');
+    assert.strictEqual(done.provider, 'local');
+    assert.ok(/Ollama tidak berjalan/.test(done.error), done.error);
+  } finally {
+    delete process.env.CODEX_BIN;
+    if (saved.r == null) delete process.env.AGENT_LOCAL_RUNTIME; else process.env.AGENT_LOCAL_RUNTIME = saved.r;
+    if (saved.m == null) delete process.env.AGENT_LOCAL_MODEL; else process.env.AGENT_LOCAL_MODEL = saved.m;
+  }
+});
+
 t('pindah provider: riwayat thread ditempel ke prompt sesi baru', () => {
   const p = agent.framePrompt('lanjut', { symbol: 'BTCUSDT', interval: '60' }, [{ role: 'user', text: 'analisa btc' }, { role: 'assistant', text: 'bullish' }]);
   assert.ok(/User: analisa btc\nHana: bullish/.test(p));

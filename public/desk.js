@@ -46,7 +46,7 @@ const THEME = {
   dark: { bg: '#14171d', text: '#8a93a3', grid: '#1b1f27', border: '#262b36', up: '#2ebd85', down: '#f6465d' },
   light: { bg: '#ffffff', text: '#667085', grid: '#eef0f4', border: '#e2e6ed', up: '#0e9f6e', down: '#e0314a' },
 };
-const COL = { sl: '#f6465d', tp: '#22d3ee', zone: '#f0a63b', inval: '#f0a63b', alert: '#f0b90b', prop: '#3b82f6', line: '#c9d1d9' };
+const COL = { sl: '#f6465d', tp: '#22d3ee', zone: '#f0a63b', inval: '#f0a63b', alert: '#f0b90b', prop: '#3b82f6', line: '#c9d1d9', buy: '#2ebd85', sell: '#ff8a4c' };
 const chart = LightweightCharts.createChart($('chart'), {
   layout: { background: { color: THEME.dark.bg }, textColor: THEME.dark.text },
   grid: { vertLines: { color: THEME.dark.grid }, horzLines: { color: THEME.dark.grid } },
@@ -173,7 +173,33 @@ function renderLines() {
   for (const p of symItems(deskData.proposals, x => x.status === 'pending')) {
     if (p.price) add(p.price, COL.prop, `Proposal #${p.id} ${p.side}`, 2);
   }
+  for (const t of liveTrades()) {
+    const col = t.buy ? COL.buy : COL.sell, style = t.pending ? 2 : 0, tag = `${t.pending ? 'Order' : ''} #${t.id}`.trim();
+    const pl = t.profit == null ? '' : ` ${t.profit >= 0 ? '+' : ''}${fmt(t.profit)}`;
+    if (t.entry) add(t.entry, col, `${tag} ${t.side} ${t.volume ?? ''}${pl}${!t.pending && !t.sl ? ' · tanpa SL' : ''}`.replace(/\s+/g, ' '), style, 2);
+    if (t.sl) add(t.sl, COL.sl, `SL ${tag}`, style, 1);
+    if (t.tp) add(t.tp, COL.tp, `TP ${tag}`, style, 1);
+  }
   drawOverlay();
+}
+
+// Posisi terbuka + order pending MT5 di simbol chart aktif (dari poll /api/mt5/account).
+// Nama field MCP MT5: position_id/order_id, action|type, price_open, stop_loss, take_profit, profit.
+function liveTrades() {
+  if (!acct || srcOf(cur().symbol) !== 'mt5') return [];
+  const pick = (x, ks) => { for (const k of ks) if (x[k] != null && x[k] !== '') return x[k]; return null; };
+  const num = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : null; };
+  return [...(acct.positions || []).map(x => [false, x]), ...(acct.orders || []).map(x => [true, x])]
+    .filter(([, x]) => x.symbol === cur().symbol)
+    .map(([pending, x]) => {
+      const side = String(pick(x, ['action', 'type']) || '').toUpperCase().replace(/^(POSITION|ORDER)_TYPE_/, '').replace(/_/g, ' ');
+      return {
+        pending, side, buy: /BUY/.test(side), id: pick(x, pending ? ['order_id', 'ticket'] : ['position_id', 'ticket']),
+        volume: pick(x, ['volume', 'volume_current', 'volume_initial']), profit: pending ? null : (Number.isFinite(+x.profit) ? +x.profit : null),
+        entry: num(pick(x, pending ? ['price_order', 'price_open', 'price'] : ['price_open', 'price'])),
+        sl: num(pick(x, ['stop_loss', 'sl'])), tp: num(pick(x, ['take_profit', 'tp'])),
+      };
+    });
 }
 
 // Waktu bebas → koordinat x: interpolasi antar bar, dan ekstrapolasi ke masa depan memakai durasi timeframe.
@@ -984,9 +1010,10 @@ async function pollMt5() {
 }
 async function pollAccount() {
   const box = $('acct');
-  if (!mt5State.connected) { acct = null; box.textContent = ''; return; }
+  if (!mt5State.connected) { if (acct) { acct = null; renderLines(); } box.textContent = ''; return; }
   try {
     acct = await api('/api/mt5/account');
+    renderLines(); // garis entry/SL/TP trade berjalan ikut diperbarui
     const a = acct.account, cur$ = a.currency || '';
     const fl = Number(a.profit) || 0;
     box.innerHTML = '';
