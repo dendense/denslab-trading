@@ -120,9 +120,50 @@ chart.subscribeCrosshairMove(p => {
 
 function chartMsg(text) { const m = $('chartMsg'); m.textContent = text || ''; m.classList.toggle('show', !!text); }
 
+// ===== Data chart + history =====
+// /api/analysis mengirim 500 candle terbaru. Saat chart digeser mendekati ujung kiri, 1000 candle sebelumnya
+// dimuat lewat /api/candles. History disimpan di data.candles dan disambung setiap refresh (per simbol+TF).
+// EMA dihitung di browser atas seluruh candle supaya garisnya menyambung sampai area history.
+const HIST_MAX = 20000;
+let hist = { key: '', done: false, busy: false };
+const histKey = t => `${t.symbol}|${t.interval}`;
+function emaLine(cs, period) {
+  const out = [];
+  if (cs.length < period) return out;
+  const k = 2 / (period + 1);
+  let prev = 0;
+  for (let i = 0; i < period; i++) prev += cs[i].close;
+  prev /= period; out.push({ time: cs[period - 1].time, value: prev });
+  for (let i = period; i < cs.length; i++) { prev = cs[i].close * k + prev * (1 - k); out.push({ time: cs[i].time, value: prev }); }
+  return out;
+}
+function setCandles(all) {
+  candles.setData(all);
+  volume.setData(all.map(c => ({ time: c.time, value: c.volume, color: c.close >= c.open ? 'rgba(46,189,133,.35)' : 'rgba(246,70,93,.35)' })));
+  EMA.forEach(([, label], i) => { emas[i].setData(emaLine(all, Number(label))); emas[i].applyOptions({ visible: emaOn[i] }); });
+}
+async function loadOlder() {
+  const t = cur(), key = histKey(t);
+  if (!data || data.key !== key || hist.key !== key || hist.busy || hist.done || data.candles.length >= HIST_MAX) return;
+  hist.busy = true;
+  try {
+    const isMt5 = srcOf(t.symbol) === 'mt5';
+    const r = await api(`/api/candles?symbol=${encodeURIComponent(t.symbol)}&interval=${t.interval}&before=${data.candles[0].time}${isMt5 ? '&source=mt5' : ''}`);
+    if (!data || data.key !== key) return;
+    const older = r.candles.filter(c => c.time < data.candles[0].time);
+    if (!older.length) { hist.done = true; toast('Tidak ada data candle yang lebih lama', 'w'); return; }
+    data = { ...data, candles: older.concat(data.candles) };
+    setCandles(data.candles); renderLines();
+  } catch (e) { toast('Gagal memuat history: ' + e.message, 'w'); }
+  finally { hist.busy = false; }
+}
+chart.timeScale().subscribeVisibleLogicalRangeChange(r => { if (r && r.from < 30) loadOlder(); });
+
 let loadSeq = 0;
 async function loadChart(fit) {
-  const t = cur(), seq = ++loadSeq, isMt5 = srcOf(t.symbol) === 'mt5';
+  const t = cur(), seq = ++loadSeq, isMt5 = srcOf(t.symbol) === 'mt5', key = histKey(t);
+  if (fit) { paintFvgBtns(); loadFvg(); } // simbol/TF berganti: muat ulang FVG
+  if (hist.key !== key) hist = { key, done: false, busy: false };
   if (isMt5 && !mt5State.connected) {
     data = null; candles.setData([]); volume.setData([]); emas.forEach(s => s.setData([])); setFuture(null);
     chartMsg(`${t.symbol} adalah simbol MT5. ${mt5State.error || 'MT5 tidak terhubung'}.`);
@@ -131,18 +172,18 @@ async function loadChart(fit) {
   try {
     const d = await api(`/api/analysis?symbol=${encodeURIComponent(t.symbol)}&interval=${t.interval}${isMt5 ? '&source=mt5' : ''}`);
     if (seq !== loadSeq) return;
-    data = d; chartMsg('');
-    candles.setData(d.candles);
-    volume.setData(d.candles.map(c => ({ time: c.time, value: c.volume, color: c.close >= c.open ? 'rgba(46,189,133,.35)' : 'rgba(246,70,93,.35)' })));
-    const s = d.analysis.series;
-    EMA.forEach(([k], i) => { emas[i].setData(s[k] || []); emas[i].applyOptions({ visible: emaOn[i] }); });
-    setFuture(d.candles[d.candles.length - 1], TF_SEC[t.interval] || 3600);
-    if (fit) chart.timeScale().setVisibleLogicalRange({ from: d.candles.length - 150, to: d.candles.length + 30 });
-    const last = d.candles[d.candles.length - 1];
+    // Sambung dengan candle lama yang sudah dimuat (termasuk bar yang bergeser keluar dari jendela 500).
+    const prev = data && data.key === key ? data.candles.filter(c => c.time < d.candles[0].time) : [];
+    data = { ...d, key, candles: prev.concat(d.candles) }; chartMsg('');
+    const all = data.candles;
+    setCandles(all);
+    setFuture(all[all.length - 1], TF_SEC[t.interval] || 3600);
+    if (fit) chart.timeScale().setVisibleLogicalRange({ from: all.length - 150, to: all.length + 30 });
+    const last = all[all.length - 1];
     showLegend(last);
     const p = $('symPrice'); p.textContent = fmt(last.close);
     const dayStart = Math.floor(last.time / 86400) * 86400;
-    const open = (d.candles.find(c => c.time >= dayStart) || d.candles[0]).open;
+    const open = (all.find(c => c.time >= dayStart) || all[0]).open;
     const chg = (last.close - open) / open * 100;
     $('symChg').textContent = `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`; $('symChg').className = 'num ' + (chg >= 0 ? 'pos' : 'neg');
     if (!isMt5) $('stBybit').className = 'live ok';
@@ -214,12 +255,17 @@ function timeX(t) {
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (c[mid].time <= t) lo = mid; else hi = mid; }
     logical = lo + (t - c[lo].time) / ((c[hi].time - c[lo].time) || 1);
   }
-  return ts.logicalToCoordinate(logical);
+  // logicalToCoordinate v4.1 mengembalikan 0 untuk indeks pecahan: interpolasi dari dua indeks bulat.
+  const f = Math.floor(logical), x0 = ts.logicalToCoordinate(f);
+  if (x0 == null || logical === f) return x0;
+  const x1 = ts.logicalToCoordinate(f + 1);
+  return x1 == null ? x0 : x0 + (logical - f) * (x1 - x0);
 }
 const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 
 // ===== Gambar di overlay =====
-const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.382, 1.618];
+const FIB_KEY = new Set([0.5, 0.618, 1.618]); // level yang diwarnai merah
 const DEF_COLOR = { zone: COL.zone, trend: '#58a6ff', rect: '#58a6ff', fib: '#f0a63b', vline: '#8a93a3', hline: COL.line, label: '#58a6ff', measure: '#58a6ff' };
 const FONT = '11px -apple-system,BlinkMacSystemFont,sans-serif', FONT_B = '600 11px -apple-system,BlinkMacSystemFont,sans-serif';
 let drawHidden = store.get('desk-hide-draw') === '1';
@@ -275,23 +321,21 @@ function drawShape(ctx, d, W, H, hl) {
     ctx.strokeRect(L, T, w, h);
     if (d.text) { ctx.fillStyle = color; ctx.textBaseline = 'top'; ctx.fillText(d.text, L + 6, T + 4); }
   } else if (k === 'fib') {
+    // Gaya polos: garis tipis tanpa arsiran, label level di kanan garis. 0.5, 0.618 dan 1.618 merah.
     const x1 = timeX(d.time), x2 = timeX(d.time2); if (x1 == null || x2 == null) return;
-    const L = Math.min(x1, x2), R = Math.max(Math.max(x1, x2), L + 120);
-    ctx.setLineDash([]);
-    FIB_LEVELS.forEach((lv, i) => {
-      const p = d.price2 + (d.price - d.price2) * lv, py = y(p); if (py == null) return;
-      if (i > 0) {
-        const pPrev = d.price2 + (d.price - d.price2) * FIB_LEVELS[i - 1], yPrev = y(pPrev);
-        if (yPrev != null) { ctx.fillStyle = hexA(color, i % 2 ? 0.07 : 0.03); ctx.fillRect(L, Math.min(py, yPrev), R - L, Math.abs(py - yPrev)); }
-      }
-      ctx.strokeStyle = lv === 0.5 || lv === 0.618 ? color : hexA(color, 0.7); ctx.lineWidth = hl ? 2 : 1;
-      ctx.beginPath(); ctx.moveTo(L, py); ctx.lineTo(R, py); ctx.stroke();
-      ctx.fillStyle = color; ctx.fillText(`${lv} (${fmt(p)})`, L + 4, py - 2);
-    });
-    ctx.strokeStyle = hexA(color, 0.5); ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
-    const ya = y(d.price), yb = y(d.price2);
-    if (ya != null && yb != null) { ctx.beginPath(); ctx.moveTo(x1, ya); ctx.lineTo(x2, yb); ctx.stroke(); }
-    if (d.text) { ctx.fillStyle = color; ctx.fillText(d.text, L + 4, Math.min(y(d.price), y(d.price2)) - 16); }
+    ctx.font = FONT; ctx.textBaseline = 'middle'; ctx.setLineDash([]); ctx.lineWidth = hl ? 2 : 1;
+    const lw = ctx.measureText('1.618').width + 12;
+    const L = Math.min(x1, x2), R = Math.min(Math.max(x1, x2, L + 120), W - lw);
+    const neutral = document.documentElement.dataset.theme === 'light' ? '#3b4250' : '#d9dde3';
+    let top = Infinity;
+    for (const lv of FIB_LEVELS) {
+      const py = y(d.price2 + (d.price - d.price2) * lv); if (py == null) continue;
+      const ly = Math.round(py) + 0.5, col = FIB_KEY.has(lv) ? COL.sl : neutral;
+      top = Math.min(top, ly);
+      ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(L, ly); ctx.lineTo(R, ly); ctx.stroke();
+      ctx.fillStyle = col; ctx.fillText(String(lv), R + 8, ly);
+    }
+    if (d.text && top < Infinity) { ctx.fillStyle = neutral; ctx.textBaseline = 'bottom'; ctx.fillText(d.text, L + 4, top - 4); }
   } else if (k === 'label') {
     const x = timeX(d.time), py = y(d.price); if (x == null || py == null) return;
     ctx.font = FONT_B; const s = d.text || '•', tw = ctx.measureText(s).width;
@@ -313,6 +357,83 @@ function drawShape(ctx, d, W, H, hl) {
   ctx.setLineDash([]);
 }
 
+// ===== Box sesi pasar (WIB = UTC+7) =====
+// Batas dalam detik sejak 00:00 UTC. NY melewati tengah malam WIB tetapi masih di hari UTC yang sama.
+// Box membentang dari bar pertama sampai bar terakhir sesi, tinggi = high/low sesi itu. Hanya TF ≤ 1 jam.
+const SESSIONS = [
+  { name: 'Asia', from: 0, to: 7 * 3600, color: '#f472b6' },               // 07:00–13:59 WIB
+  { name: 'London', from: 7 * 3600, to: 13.5 * 3600, color: '#38bdf8' },  // 14:00–20:29 WIB
+  { name: 'NY', from: 13.5 * 3600, to: 20 * 3600, color: '#facc15' },     // 20:30–03:00 WIB
+];
+let sessOn = store.get('desk-sess', '1') !== '0';
+function drawSessions(ctx, W) {
+  const tf = TF_SEC[cur().interval] || 3600, c = data.candles, n = c.length, ts = chart.timeScale();
+  const r = ts.getVisibleLogicalRange();
+  if (!sessOn || tf > 3600 || !n || !r) return;
+  const i0 = Math.max(0, Math.floor(r.from)), i1 = Math.min(n - 1, Math.ceil(r.to));
+  if (i0 > i1) return;
+  // logicalToCoordinate v4.1 mengembalikan 0 untuk indeks pecahan: hitung linear dari dua indeks bulat.
+  const base = ts.logicalToCoordinate(i0), sp = ts.logicalToCoordinate(i0 + 1) - base;
+  if (base == null || !(sp > 0)) return;
+  const lx = l => base + (l - i0) * sp;
+  let j = i0;
+  const dayStart = Math.floor(c[i0].time / 86400) * 86400;
+  while (j > 0 && c[j - 1].time >= dayStart) j--; // mulai dari awal hari UTC agar sesi yang terpotong tetap utuh
+  ctx.font = FONT; ctx.textBaseline = 'bottom'; ctx.lineWidth = 1; ctx.setLineDash([]);
+  for (let day = Math.floor(c[j].time / 86400) * 86400; day <= c[i1].time; day += 86400) {
+    for (const s of SESSIONS) {
+      const a = day + s.from, b = day + s.to;
+      while (j < n && c[j].time < a) j++;
+      let k = j, hi = -Infinity, lo = Infinity;
+      for (; k < n && c[k].time < b; k++) { if (c[k].high > hi) hi = c[k].high; if (c[k].low < lo) lo = c[k].low; }
+      if (k === j) continue; // tidak ada bar (akhir pekan / belum mulai)
+      // Sesi yang masih berjalan dibentangkan sampai jam tutupnya.
+      const endLg = k < n ? k - 1 : n - 1 + Math.ceil((b - c[n - 1].time) / tf) - 1;
+      const x1 = lx(j - 0.5), x2 = lx(endLg + 0.5);
+      const yt = candles.priceToCoordinate(hi), yb = candles.priceToCoordinate(lo);
+      j = k;
+      if ([x1, x2, yt, yb].some(v => v == null) || x2 < 0 || x1 > W) continue;
+      const L = Math.round(x1) + 0.5, T = Math.round(yt) + 0.5, w = Math.round(x2 - x1), h = Math.max(1, Math.round(yb - yt));
+      ctx.fillStyle = hexA(s.color, 0.05); ctx.fillRect(L, T, w, h);
+      ctx.strokeStyle = hexA(s.color, 0.55); ctx.strokeRect(L, T, w, h);
+      if (w > 30) { ctx.fillStyle = hexA(s.color, 0.9); ctx.fillText(s.name, L + 4, T - 3); }
+    }
+  }
+}
+
+// ===== Box FVG multi-timeframe =====
+// Zona dihitung di server (/api/fvg, lib/fvg.js): hanya FVG yang belum terisi penuh, 10 terbaru per TF.
+// Box mulai dari candle impuls dan memanjang ke kanan. TF yang lebih kecil dari TF chart tidak digambar.
+const FVG_TF = [['15', '15M'], ['30', '30M'], ['60', '1H'], ['240', '4H']];
+const FVG_COL = { bull: '#2ebd85', bear: '#f6465d' };
+const fvgOn = (() => { try { return JSON.parse(store.get('desk-fvg', '{}')) || {}; } catch (e) { return {}; } })();
+let fvgData = null, fvgSeq = 0;
+const fvgVisible = () => FVG_TF.filter(([tf]) => fvgOn[tf] && TF_SEC[tf] >= (TF_SEC[cur().interval] || 3600)).map(([tf]) => tf);
+async function loadFvg() {
+  const t = cur(), tfs = FVG_TF.filter(([tf]) => fvgOn[tf]).map(([tf]) => tf), seq = ++fvgSeq, isMt5 = srcOf(t.symbol) === 'mt5';
+  if (!tfs.length || (isMt5 && !mt5State.connected)) { fvgData = null; drawOverlay(); return; }
+  try {
+    const r = await api(`/api/fvg?symbol=${encodeURIComponent(t.symbol)}&tfs=${tfs.join(',')}${isMt5 ? '&source=mt5' : ''}`);
+    if (seq === fvgSeq) { fvgData = { symbol: t.symbol, fvg: r.fvg }; drawOverlay(); }
+  } catch (e) { if (seq === fvgSeq) fvgData = null; }
+}
+function drawFvgs(ctx, W) {
+  if (!fvgData || fvgData.symbol !== cur().symbol) return;
+  const c = data.candles;
+  ctx.font = FONT; ctx.textBaseline = 'top'; ctx.lineWidth = 1; ctx.setLineDash([]);
+  for (const tf of fvgVisible()) {
+    const name = 'FVG ' + FVG_TF.find(x => x[0] === tf)[1], strong = TF_SEC[tf] >= 3600;
+    for (const z of fvgData.fvg[tf] || []) {
+      const x = z.time < c[0].time ? 0 : timeX(z.time), yt = candles.priceToCoordinate(z.top), yb = candles.priceToCoordinate(z.bottom);
+      if ([x, yt, yb].some(v => v == null) || x > W) continue;
+      const L = Math.round(x) + 0.5, T = Math.round(yt) + 0.5, w = W - L - 1, h = Math.max(1, Math.round(yb - yt)), col = FVG_COL[z.dir];
+      ctx.fillStyle = hexA(col, strong ? 0.1 : 0.06); ctx.fillRect(L, T, w, h);
+      ctx.strokeStyle = hexA(col, strong ? 0.6 : 0.4); ctx.strokeRect(L, T, w, h);
+      if (h >= 12) { const tw = ctx.measureText(name).width; ctx.fillStyle = hexA(col, 0.9); ctx.fillText(name, L + w - tw - 4, T + 1); }
+    }
+  }
+}
+
 let ovRaf = 0;
 function drawOverlay() { if (!ovRaf) ovRaf = requestAnimationFrame(paintOverlay); }
 function paintOverlay() {
@@ -324,6 +445,8 @@ function paintOverlay() {
   ctx.clearRect(0, 0, size.width, size.height);
   if (!data) return;
   const W = size.width, H = size.height;
+  drawSessions(ctx, W);
+  drawFvgs(ctx, W);
   if (deskData) {
     for (const p of symItems(deskData.plans, x => x.status === 'active' || x.status === 'triggered')) drawShape(ctx, { kind: 'zone', price: p.entryFrom, price2: p.entryTo, color: COL.zone }, W, H, false);
     if (!drawHidden) for (const d of symItems(deskData.drawings)) drawShape(ctx, d, W, H, draw.eraseHover === d.id);
@@ -419,7 +542,7 @@ function hitTest(px, py) {
     else if (d.kind === 'rect' && [x1, x2, y1, y2].every(v => v != null)) dist = px >= Math.min(x1, x2) && px <= Math.max(x1, x2) && py >= Math.min(y1, y2) && py <= Math.max(y1, y2) ? 0 : Infinity;
     else if (d.kind === 'fib' && x1 != null && x2 != null) {
       const L = Math.min(x1, x2), R = Math.max(Math.max(x1, x2), L + 120);
-      if (px >= L && px <= R) for (const lv of FIB_LEVELS) { const ly = y(d.price2 + (d.price - d.price2) * lv); if (ly != null) dist = Math.min(dist, Math.abs(py - ly)); }
+      if (px >= L && px <= R + 45) for (const lv of FIB_LEVELS) { const ly = y(d.price2 + (d.price - d.price2) * lv); if (ly != null) dist = Math.min(dist, Math.abs(py - ly)); }
     } else if (d.kind === 'label' && x1 != null && y1 != null) dist = Math.abs(px - x1) < 40 && py <= y1 && py >= y1 - 18 ? 0 : Infinity;
     if (dist < bestD) { bestD = dist; best = d.id; }
   }
@@ -591,6 +714,30 @@ EMA.forEach(([k, label, color], i) => {
   };
   paint(); $('emaSeg').append(b);
 });
+{
+  const b = el('button'); const sw = el('span', null, 'sw');
+  sw.style.background = `linear-gradient(90deg, ${SESSIONS.map(s => s.color).join(',')})`;
+  b.append(sw, document.createTextNode('Sesi'));
+  b.title = 'Box sesi Asia 07:00–13:59, London 14:00–20:29, NY 20:30–03:00 WIB (TF ≤ 1 jam)';
+  const paint = () => { b.classList.toggle('on', sessOn); b.setAttribute('aria-pressed', String(sessOn)); };
+  b.onclick = () => { sessOn = !sessOn; store.set('desk-sess', sessOn ? '1' : '0'); paint(); drawOverlay(); };
+  paint(); $('emaSeg').append(b);
+}
+const fvgBtns = FVG_TF.map(([tf, label]) => {
+  const b = el('button', label); b.dataset.tf = tf;
+  b.onclick = () => { fvgOn[tf] = !fvgOn[tf]; store.set('desk-fvg', JSON.stringify(fvgOn)); paintFvgBtns(); loadFvg(); };
+  $('fvgSeg').append(b); return b;
+});
+function paintFvgBtns() {
+  const chartSec = TF_SEC[cur().interval] || 3600;
+  for (const b of fvgBtns) {
+    const tf = b.dataset.tf, small = TF_SEC[tf] < chartSec, name = FVG_TF.find(x => x[0] === tf)[1];
+    b.classList.toggle('on', !!fvgOn[tf]); b.setAttribute('aria-pressed', String(!!fvgOn[tf]));
+    b.disabled = small;
+    b.title = small ? `FVG ${name} tidak ditampilkan di chart ${TF_NAME[cur().interval] || cur().interval} (TF lebih kecil)` : `Tampilkan/sembunyikan box FVG ${name} yang belum terisi`;
+  }
+}
+paintFvgBtns();
 $('clearDraw').onclick = async () => {
   if (!confirm(`Hapus semua gambar (agent dan manual) di ${cur().symbol}? Plan dan alert tidak ikut terhapus.`)) return;
   try { const r = await post('/api/desk/tool', { name: 'clear_drawings', args: { symbol: cur().symbol } }); toast(r.text, 'pos'); pollDesk(); } catch (e) { toast(e.message, 'neg'); }
@@ -1063,8 +1210,8 @@ $('closeCancel').onclick = () => $('closeDlg').close();
 // ===== Modal statistik akun: balance, PnL harian, winrate =====
 let statsDays = +store.get('desk-stats-days', '30') || 30, statsTimer = null;
 const signed = v => `${v >= 0 ? '+' : ''}${fmt(v)}`;
-function statCard(label, value, cls, sub) {
-  const c = el('div', null, 'card'); c.append(el('div', label, 'k'), el('div', value, 'v ' + (cls || '')));
+function statCard(label, value, cls, sub, area) {
+  const c = el('div', null, 'card' + (area ? ' ' + area : '')); c.append(el('div', label, 'k'), el('div', value, 'v ' + (cls || '')));
   if (sub) c.append(sub);
   return c;
 }
@@ -1077,7 +1224,7 @@ async function loadStats() {
   const body = $('statsBody');
   if (!mt5State.connected) { body.innerHTML = ''; body.append(el('div', 'MT5 tidak terhubung. Buka terminal MT5 untuk melihat statistik akun.', 'msg')); $('statsAcct').textContent = ''; return; }
   let r;
-  try { r = await api(`/api/mt5/stats?days=${statsDays}`); } catch (e) { body.innerHTML = ''; body.append(el('div', `Gagal memuat statistik: ${e.message}. Dicoba lagi tiap 10 detik selama modal terbuka.`, 'msg')); return; }
+  try { r = await api(`/api/mt5/stats?days=${statsDays}${statsMonth ? '&month=' + statsMonth : ''}`); } catch (e) { body.innerHTML = ''; body.append(el('div', `Gagal memuat statistik: ${e.message}. Dicoba lagi tiap 10 detik selama modal terbuka.`, 'msg')); return; }
   const a = r.account, cy = a.currency || '';
   const demo = /demo|contest/i.test(String(a.type)) || /trial|demo/i.test(String(a.server));
   $('statsAcct').textContent = `${demo ? 'DEMO' : 'REAL'} · ${a.server || ''}`; $('statsAcct').className = 'chip ' + (demo ? '' : 'neg');
@@ -1087,20 +1234,20 @@ async function loadStats() {
   body.innerHTML = '';
   body.append(statCard('Balance', `${fmt(a.balance)} ${cy}`, '', statLines([
     ['Equity', `${fmt(a.equity)} ${cy}`], ['Free margin', `${fmt(a.margin_free)} ${cy}`], ['Posisi terbuka', String(r.openPositions)],
-  ])));
+  ]), 'a-bal'));
   body.append(statCard('PnL hari ini', `${signed(dayTotal)} ${cy}`, dayTotal > 0 ? 'pos' : dayTotal < 0 ? 'neg' : '', statLines([
     ['Realized', `${signed(t.pnl)}`, t.pnl > 0 ? 'pos' : t.pnl < 0 ? 'neg' : ''],
     ['Floating', `${signed(r.floating)}`, r.floating > 0 ? 'pos' : r.floating < 0 ? 'neg' : ''],
     ['Dari balance awal hari', dayPct == null ? '-' : `${dayPct >= 0 ? '+' : ''}${dayPct.toFixed(2)}%`],
     ['Ditutup hari ini', `${t.trades} posisi (${t.wins} W / ${t.losses} L)`],
-  ])));
+  ]), 'a-pnl'));
   const seg = el('div', null, 'seg');
   for (const d of [7, 30, 90]) {
     const b = el('button', `${d} hari`); b.classList.toggle('on', d === statsDays);
     b.onclick = () => { statsDays = d; store.set('desk-stats-days', String(d)); loadStats(); };
     seg.append(b);
   }
-  const wr = statCard('Winrate', p.winrate == null ? '-' : `${p.winrate.toFixed(1)}%`, p.winrate == null ? '' : p.winrate >= 50 ? 'pos' : 'neg');
+  const wr = statCard('Winrate', p.winrate == null ? '-' : `${p.winrate.toFixed(1)}%`, p.winrate == null ? '' : p.winrate >= 50 ? 'pos' : 'neg', null, 'a-wr');
   if (p.trades) { const bar = el('div', null, 'bar'); const i = el('i'); i.style.width = (p.wins / p.trades * 100) + '%'; bar.append(i); wr.append(bar); }
   wr.append(statLines([
     ['Trade', p.trades ? `${p.trades} (${p.wins} W / ${p.losses} L)` : 'belum ada'],
@@ -1108,6 +1255,66 @@ async function loadStats() {
     ['Profit factor', p.profitFactor == null ? '-' : String(p.profitFactor)],
   ]), seg);
   body.append(wr);
+  body.append(sessionCard(p, cy), calendarCard(r.calendar, cy, r.at));
+}
+
+// Entry per sesi (jam buka posisi, WIB) pada periode yang dipilih.
+function sessionCard(p, cy) {
+  const c = el('div', null, 'card a-sess');
+  c.append(el('div', `Entry per sesi · ${p.days} hari`, 'k'));
+  const tb = el('table', null, 'sess'), hr = el('tr');
+  for (const h of ['Sesi', 'Entry', 'W / L', 'Winrate', 'PnL']) hr.append(el('th', h));
+  tb.append(hr);
+  const total = p.sessions.reduce((a, s) => a + s.trades, 0);
+  for (const s of p.sessions) {
+    if (s.key === 'off' && !s.trades) continue; // baris "di luar sesi" hanya bila ada entry
+    const tr = el('tr'), name = el('td', s.name); name.append(el('small', s.label));
+    const cnt = el('td', String(s.trades), 'cnt');
+    if (total && s.trades) cnt.append(el('small', `${Math.round(s.trades / total * 100)}%`));
+    tr.append(name, cnt, el('td', s.trades ? `${s.wins} / ${s.losses}` : '-'),
+      el('td', s.winrate == null ? '-' : `${s.winrate.toFixed(0)}%`, s.winrate == null ? '' : s.winrate >= 50 ? 'pos' : 'neg'),
+      el('td', s.trades ? `${signed(s.pnl)} ${cy}` : '-', s.pnl > 0 ? 'pos' : s.pnl < 0 ? 'neg' : ''));
+    tb.append(tr);
+  }
+  c.append(tb);
+  return c;
+}
+
+// Kalender PnL harian (hari WIB saat posisi ditutup). Warna sel makin pekat untuk PnL makin besar.
+let statsMonth = null; // null = bulan berjalan
+const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+function shiftMonth(m, k) { const [y, mo] = m.split('-').map(Number), d = new Date(Date.UTC(y, mo - 1 + k, 1)); return d.toISOString().slice(0, 7); }
+function calendarCard(cal, cy, now) {
+  const c = el('div', null, 'card a-cal'), hd = el('div', null, 'hd');
+  const [y, mo] = cal.month.split('-').map(Number), today = new Date(now + 7 * 3600e3).toISOString().slice(0, 10);
+  const prev = el('button', '‹', 'nav'), next = el('button', '›', 'nav');
+  prev.title = 'Bulan sebelumnya'; next.title = 'Bulan berikutnya';
+  next.disabled = cal.month >= today.slice(0, 7);
+  prev.onclick = () => { statsMonth = shiftMonth(cal.month, -1); loadStats(); };
+  next.onclick = () => { const m = shiftMonth(cal.month, 1); statsMonth = m >= today.slice(0, 7) ? null : m; loadStats(); };
+  const tot = el('span', `${signed(cal.pnl)} ${cy}`, cal.pnl > 0 ? 'pos' : cal.pnl < 0 ? 'neg' : '');
+  hd.append(el('div', `Kalender PnL · ${BULAN[mo - 1]} ${y}`, 'k'), tot, prev, next);
+  c.append(hd);
+  const grid = el('div', null, 'cal');
+  for (const w of ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min']) grid.append(el('div', w, 'wd'));
+  const first = new Date(Date.UTC(y, mo - 1, 1)), nDays = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const lead = (first.getUTCDay() + 6) % 7; // Senin = kolom pertama
+  const maxAbs = Math.max(1, ...Object.values(cal.days).map(d => Math.abs(d.pnl)));
+  for (let i = 0; i < lead; i++) grid.append(el('div', null, 'd out'));
+  for (let d = 1; d <= nDays; d++) {
+    const key = `${cal.month}-${String(d).padStart(2, '0')}`, x = cal.days[key], cell = el('div', null, 'd');
+    if (key === today) cell.classList.add('today');
+    cell.append(el('span', String(d), 'n'));
+    if (x) {
+      const col = x.pnl > 0 ? COL.buy : x.pnl < 0 ? COL.sl : null;
+      if (col) cell.style.background = hexA(col, 0.12 + 0.3 * Math.abs(x.pnl) / maxAbs);
+      cell.append(el('span', Math.abs(x.pnl) >= 100 ? `${x.pnl > 0 ? '+' : '-'}${Math.round(Math.abs(x.pnl)).toLocaleString('en-US')}` : signed(x.pnl), 'p ' + (x.pnl > 0 ? 'pos' : x.pnl < 0 ? 'neg' : '')), el('span', `${x.trades} posisi`, 'c'));
+      cell.title = `${key}: ${signed(x.pnl)} ${cy}, ${x.trades} posisi ditutup (${x.wins} profit)`;
+    }
+    grid.append(cell);
+  }
+  c.append(grid, statLines([['Hari hijau / merah', `${cal.green} / ${cal.red}`], ['Posisi ditutup', String(cal.trades)]]));
+  return c;
 }
 function openStats() {
   const dlg = $('statsDlg');
@@ -1126,6 +1333,7 @@ renderTabs();
 pollMt5().then(() => loadChart(true));
 pollDesk().then(loadThread);
 setInterval(() => loadChart(false), 10000);
+setInterval(loadFvg, 60000);
 setInterval(pollDesk, 3000);
 setInterval(pollMt5, 15000);
 setInterval(() => { if (mt5State.connected) pollAccount(); pollAuto(); }, 5000);

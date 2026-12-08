@@ -17,12 +17,14 @@ const mt5 = require('./lib/mt5');
 const mt5Accounts = require('./lib/mt5-accounts');
 const autotrade = require('./lib/autotrade');
 const stats = require('./lib/stats');
+const { findFvgs } = require('./lib/fvg');
 
 const PORT = Number(process.env.PORT) || 4817;
 const BYBIT = process.env.BYBIT_BASE_URL || 'https://api.bybit.com';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const INTERVALS = new Set(['1', '3', '5', '15', '30', '60', '120', '240', 'D', 'W']);
 const CATEGORIES = new Set(['linear', 'spot', 'inverse']);
+const FVG_TFS = new Set(['15', '30', '60', '240']);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
 
 const cache = new Map(); // key -> {t, data}
@@ -37,6 +39,23 @@ async function getKlines(category, symbol, interval, limit = 500) {
   if (json.retCode !== 0) throw new Error(`Bybit: ${json.retMsg}`);
   const data = parseKlines(json.result.list);
   cache.set(key, { t: Date.now(), data });
+  return data;
+}
+
+// Candle lama sebelum `before` (unix detik) untuk history chart. Bybit mengembalikan bar dengan start ≤ end.
+const histCache = new Map();
+async function getKlinesBefore(category, symbol, interval, before, limit = 1000) {
+  const key = `${category}|${symbol}|${interval}|${before}|${limit}`;
+  const hit = histCache.get(key);
+  if (hit && Date.now() - hit.t < 600000) return hit.data;
+  const url = `${BYBIT}/v5/market/kline?category=${category}&symbol=${symbol}&interval=${interval}&limit=${limit}&end=${before * 1000 - 1}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`Bybit HTTP ${res.status}`);
+  const json = await res.json();
+  if (json.retCode !== 0) throw new Error(`Bybit: ${json.retMsg}`);
+  const data = parseKlines(json.result.list).filter(c => c.time < before);
+  if (histCache.size > 200) histCache.clear();
+  histCache.set(key, { t: Date.now(), data });
   return data;
 }
 
@@ -436,13 +455,18 @@ async function handleMt5(req, res, u) {
     const st = await mt5.status();
     if (!st.connected) return send(res, 503, { error: st.error || 'MT5 tidak terhubung' });
     const days = Math.min(365, Math.max(1, parseInt(u.searchParams.get('days'), 10) || 30));
+    // Kalender PnL: bulan WIB 'YYYY-MM' (default bulan berjalan, maksimal 24 bulan ke belakang).
     const now = Date.now(), off = await mt5.serverOffset();
+    const nowMonth = new Date(now + 7 * 3600e3).toISOString().slice(0, 7);
+    let month = u.searchParams.get('month') || nowMonth;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month > nowMonth || stats.monthStart(month) < now - 731 * 86400e3) month = nowMonth;
+    const from = Math.min(now - (days + 2) * 86400e3, stats.monthStart(month) - 86400e3);
     const [account, pos, hist] = await Promise.all([
       mt5.account(), mt5.positions(),
-      mt5.historyPositions(now - (days + 2) * 86400e3 + off * 1000, now + 86400e3 + off * 1000),
+      mt5.historyPositions(from + off * 1000, now + 86400e3 + off * 1000),
     ]);
     const floating = pos.positions.reduce((a, p) => a + (Number(p.profit) || 0), 0);
-    return send(res, 200, { account, floating: Math.round(floating * 100) / 100, openPositions: pos.positions.length, ...stats.summarize(hist, { now, offsetSec: off, days }), at: now });
+    return send(res, 200, { account, floating: Math.round(floating * 100) / 100, openPositions: pos.positions.length, ...stats.summarize(hist, { now, offsetSec: off, days, month }), at: now });
   }
   if (u.pathname === '/api/mt5/tools') {
     const st = await mt5.status();
@@ -500,8 +524,37 @@ const server = http.createServer(async (req, res) => {
         serverTime: Date.now(),
       });
     }
+    // History chart: candle sebelum `before`, maksimal 1000 per permintaan.
+    if (u.pathname === '/api/candles') {
+      const isMt5 = u.searchParams.get('source') === 'mt5';
+      const rawSym = u.searchParams.get('symbol') || 'BTCUSDT';
+      const symbol = isMt5 ? rawSym : rawSym.toUpperCase();
+      const interval = u.searchParams.get('interval') || '15';
+      const before = Number(u.searchParams.get('before'));
+      const limit = Math.min(1000, Math.max(1, Number(u.searchParams.get('limit')) || 1000));
+      if (isMt5 ? !desk.SYMBOL_RE.test(symbol) : !/^[A-Z0-9]{3,20}$/.test(symbol)) return send(res, 400, { error: 'symbol tidak valid' });
+      if (!INTERVALS.has(interval) || (isMt5 && !mt5.TF[interval])) return send(res, 400, { error: 'interval tidak valid' });
+      if (!Number.isInteger(before) || before <= 0) return send(res, 400, { error: 'before tidak valid' });
+      const candles = isMt5 ? await mt5.candlesBefore(symbol, interval, before, limit) : await getKlinesBefore('linear', symbol, interval, before, limit);
+      return send(res, 200, { symbol, interval, candles });
+    }
+    // FVG yang belum terisi untuk beberapa timeframe sekaligus (box FVG di Desk).
+    if (u.pathname === '/api/fvg') {
+      const isMt5 = u.searchParams.get('source') === 'mt5';
+      const rawSym = u.searchParams.get('symbol') || 'BTCUSDT';
+      const symbol = isMt5 ? rawSym : rawSym.toUpperCase();
+      if (isMt5 ? !desk.SYMBOL_RE.test(symbol) : !/^[A-Z0-9]{3,20}$/.test(symbol)) return send(res, 400, { error: 'symbol tidak valid' });
+      const tfs = (u.searchParams.get('tfs') || '').split(',').filter(tf => FVG_TFS.has(tf));
+      if (!tfs.length) return send(res, 400, { error: 'tfs tidak valid (15,30,60,240)' });
+      const fvg = {}, errors = {};
+      await Promise.all(tfs.map(async tf => {
+        try { fvg[tf] = findFvgs(await (isMt5 ? mt5.candles(symbol, tf, 300) : getKlines('linear', symbol, tf, 300))); }
+        catch (e) { fvg[tf] = []; errors[tf] = e.message; }
+      }));
+      return send(res, 200, { symbol, fvg, errors });
+    }
     // File statis
-    const rel = u.pathname === '/' ? '/index.html' : u.pathname === '/desk' ? '/desk.html' : u.pathname;
+    const rel =u.pathname === '/' ? '/index.html' : u.pathname === '/desk' ? '/desk.html' : u.pathname;
     const file = path.normalize(path.join(PUBLIC_DIR, rel));
     if (!file.startsWith(PUBLIC_DIR + path.sep)) return send(res, 403, 'Forbidden', 'text/plain');
     fs.readFile(file, (err, buf) => {
