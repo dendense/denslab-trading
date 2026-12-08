@@ -39,6 +39,8 @@
   .seg { display:inline-flex; gap:2px; background:var(--s2); border-radius:var(--r); padding:3px; height:var(--ctl); align-items:center; }
   .seg button { background:transparent; height:26px; padding:0 var(--sp3); border-radius:var(--r-in); color:var(--muted); }
   .seg button.on { background:var(--seg-on); color:var(--text); font-weight:600; }
+  .seg .seg-lbl { padding:0 var(--sp2) 0 var(--sp3); font-size:12px; }
+  .seg button:disabled { opacity:.4; cursor:default; }
   #emaSeg button { display:inline-flex; align-items:center; gap:6px; }
   #emaSeg .sw { width:12px; height:3px; border-radius:2px; opacity:.35; }
   #emaSeg button.on .sw { opacity:1; }
@@ -165,13 +167,16 @@
 
   #toasts { position:fixed; right:calc(var(--chat) + var(--sp5)); bottom:48px; display:flex; flex-direction:column; gap:var(--sp2); z-index:50; max-width:380px; }
   /* Modal statistik akun */
-  #statsDlg { width:min(640px, calc(100vw - 32px)); padding:0; border:0; border-radius:12px; background:var(--s1); color:var(--text); box-shadow:0 24px 60px rgba(0,0,0,.45); }
+  #statsDlg { width:min(1280px, calc(100vw - 32px)); padding:0; border:0; border-radius:12px; background:var(--s1); color:var(--text); box-shadow:0 24px 60px rgba(0,0,0,.45); }
   #statsDlg::backdrop { background:rgba(0,0,0,.5); }
   #statsDlg .dlg-head { display:flex; align-items:center; gap:var(--sp3); padding:var(--sp4) var(--sp5); border-bottom:1px solid var(--line); }
   #statsDlg h3 { margin:0; font-size:15px; }
   #statsDlg #statsClose { margin-left:auto; width:var(--ctl); padding:0; justify-content:center; background:transparent; color:var(--muted); }
   #statsDlg #statsClose:hover { background:var(--s2); color:var(--text); }
-  #statsBody { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:var(--sp3); padding:var(--sp5); }
+  /* Layar lebar: 3 kartu ringkas + tabel sesi di kiri, kalender di kanan setinggi keduanya. */
+  #statsBody { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)) minmax(0,2fr); grid-template-areas:"bal pnl wr cal" "sess sess sess cal"; gap:var(--sp3); padding:var(--sp5); }
+  #statsBody .a-bal { grid-area:bal; } #statsBody .a-pnl { grid-area:pnl; } #statsBody .a-wr { grid-area:wr; }
+  #statsBody .a-sess { grid-area:sess; } #statsBody .a-cal { grid-area:cal; }
   #statsBody .card { background:var(--s2); border-radius:var(--r); padding:var(--sp4); display:flex; flex-direction:column; gap:var(--sp2); min-width:0; }
   #statsBody .card .k { font-size:12px; color:var(--muted); }
   #statsBody .card .v { font-size:24px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -183,7 +188,28 @@
   #statsBody .seg { height:28px; align-self:flex-start; }
   #statsBody .seg button { height:22px; font-size:12px; padding:0 var(--sp2); }
   #statsDlg .dlg-foot { margin:0; padding:0 var(--sp5) var(--sp5); font-size:12px; line-height:1.5; }
-  @media (max-width: 640px) { #statsBody { grid-template-columns:minmax(0,1fr); } }
+  #statsDlg { max-height:calc(100vh - 32px); }
+  #statsBody .card .hd { display:flex; align-items:center; gap:var(--sp2); }
+  #statsBody .card .hd .k { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #statsBody .sess { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+  #statsBody .sess th { text-align:right; font-weight:500; color:var(--muted); padding:0 0 var(--sp2); }
+  #statsBody .sess td { text-align:right; padding:5px 0; border-top:1px solid var(--line); }
+  #statsBody .sess th:first-child, #statsBody .sess td:first-child { text-align:left; }
+  #statsBody .sess td small { color:var(--muted); margin-left:6px; }
+  #statsBody .sess .cnt { font-weight:700; font-size:13px; }
+  #statsBody .nav { width:26px; height:26px; padding:0; justify-content:center; background:transparent; color:var(--muted); }
+  #statsBody .nav:hover:not(:disabled) { background:var(--s1); color:var(--text); }
+  #statsBody .nav:disabled { opacity:.3; cursor:default; }
+  #statsBody .cal { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:3px; font-variant-numeric:tabular-nums; }
+  #statsBody .cal .wd { font-size:11px; color:var(--muted); text-align:center; padding-bottom:2px; }
+  #statsBody .cal .d { min-height:40px; border-radius:6px; background:var(--s1); padding:4px 6px; display:flex; flex-direction:column; gap:1px; font-size:11px; min-width:0; }
+  #statsBody .cal .d.out { background:transparent; }
+  #statsBody .cal .d.today { box-shadow:inset 0 0 0 1px var(--muted); }
+  #statsBody .cal .d .n { color:var(--muted); }
+  #statsBody .cal .d .p { font-weight:600; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #statsBody .cal .d .c { color:var(--muted); font-size:10px; }
+  @media (max-width: 1180px) { #statsBody { grid-template-columns:repeat(3, minmax(0,1fr)); grid-template-areas:"bal pnl wr" "sess sess sess" "cal cal cal"; } }
+  @media (max-width: 640px) { #statsBody { grid-template-columns:minmax(0,1fr); grid-template-areas:"bal" "pnl" "wr" "sess" "cal"; } }
   /* Konfirmasi close posisi */
   #closeDlg { width:min(440px, calc(100vw - 32px)); padding:0; border:0; border-radius:12px; background:var(--s1); color:var(--text); box-shadow:0 24px 60px rgba(0,0,0,.45); }
   #closeDlg::backdrop { background:rgba(0,0,0,.5); }
@@ -239,7 +265,8 @@
     <div class="seg" id="tfs"></div>
     <span id="symPrice" class="num">-</span><span id="symChg" class="num"></span>
     <span class="tb-spacer"></span>
-    <div class="seg" id="emaSeg" role="group" aria-label="EMA di chart"></div>
+    <div class="seg" id="emaSeg" role="group" aria-label="EMA dan sesi di chart"></div>
+    <div class="seg" id="fvgSeg" role="group" aria-label="Box FVG per timeframe"><span class="muted seg-lbl">FVG</span></div>
     <span id="countdown" class="num" title="Sisa waktu sampai candle timeframe ini close" hidden><span class="muted" id="cdTf"></span> <b id="cdTxt"></b></span>
   </div>
 
@@ -321,7 +348,7 @@
     <button id="statsClose" title="Tutup (Esc)" aria-label="Tutup"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
   <div id="statsBody"></div>
-  <p class="muted dlg-foot">PnL harian dihitung dari posisi yang ditutup sejak 00:00 WIB, ditambah floating posisi terbuka. Winrate = posisi profit dibagi semua posisi tertutup pada periode yang dipilih. Data dari riwayat MT5 akun aktif.</p>
+  <p class="muted dlg-foot">PnL harian dihitung dari posisi yang ditutup sejak 00:00 WIB, ditambah floating posisi terbuka. Winrate = posisi profit dibagi semua posisi tertutup pada periode yang dipilih. Entry per sesi dihitung dari jam buka posisi (WIB); kalender memakai hari WIB saat posisi ditutup. Data dari riwayat MT5 akun aktif.</p>
 </dialog>
 <dialog id="closeDlg" aria-labelledby="closeTitle">
   <div class="dlg-head"><h3 id="closeTitle">Close posisi?</h3></div>

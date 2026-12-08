@@ -15,6 +15,7 @@ const tools = require('../lib/desk-tools');
 const agent = require('../lib/agent');
 const calendar = require('../lib/calendar');
 const stats = require('../lib/stats');
+const { findFvgs } = require('../lib/fvg');
 
 let n = 0;
 const tests = [];
@@ -441,6 +442,43 @@ t('stats: tanpa trade winrate null, tanpa rugi profit factor null', () => {
   assert.strictEqual(r.period.winrate, null);
   assert.strictEqual(r.today.pnl, 0);
   assert.strictEqual(stats.tally([{ profit: 5 }]).profitFactor, null);
+});
+
+t('FVG: bullish/bearish terdeteksi, yang terisi dibuang, candle berjalan tidak membentuk FVG', () => {
+  const k = (time, high, low) => ({ time, open: low, high, low, close: high });
+  const bull = [k(1, 100, 95), k(2, 110, 99), k(3, 108, 104), k(4, 109, 105)]; // high c1 100 < low c3 104
+  assert.deepStrictEqual(findFvgs(bull), [{ dir: 'bull', bottom: 100, top: 104, time: 2 }]);
+  assert.deepStrictEqual(findFvgs([...bull, k(5, 106, 100)]), []); // turun sampai 100 → terisi penuh
+  assert.deepStrictEqual(findFvgs([...bull, k(5, 106, 101)]).length, 1); // baru terisi sebagian → tetap ada
+  const bear = [k(1, 105, 100), k(2, 101, 90), k(3, 96, 92), k(4, 95, 91)]; // low c1 100 > high c3 96
+  assert.deepStrictEqual(findFvgs(bear), [{ dir: 'bear', bottom: 96, top: 100, time: 2 }]);
+  assert.deepStrictEqual(findFvgs([...bear, k(5, 100, 93)]), []);
+  assert.deepStrictEqual(findFvgs(bull.slice(0, 3)), []); // candle ke-3 masih berjalan
+  const two = [k(1, 100, 95), k(2, 110, 99), k(3, 108, 104), k(4, 120, 109), k(5, 125, 121), k(6, 126, 122)];
+  assert.deepStrictEqual(findFvgs(two).map(z => z.time), [2, 4]);
+  assert.deepStrictEqual(findFvgs(two, { max: 1 }).map(z => z.time), [4]); // hanya N terbaru
+});
+
+t('stats: entry per sesi dari jam buka WIB, kalender PnL per hari tutup WIB', () => {
+  // open_time/close_time dalam waktu server (UTC+2 → offset 7200 detik).
+  const row = (open, close, profit) => ({ symbol: 'XAUUSDm', type: 'buy', profit, open_time: open, close_time: close });
+  const rows = [
+    row('2026-12-07T03:00:00', '2026-12-07T04:00:00', 10),  // 01:00 UTC = 08:00 WIB → Asia, tutup 7 Des
+    row('2026-12-07T09:10:00', '2026-12-07T10:00:00', -4),  // 07:10 UTC = 14:10 WIB → London
+    row('2026-12-07T15:45:00', '2026-12-07T19:30:00', 6),   // 13:45 UTC = 20:45 WIB → NY, tutup 00:30 WIB 8 Des
+    row('2026-12-07T21:30:00', '2026-12-07T22:30:00', 3),   // 19:30 UTC = 02:30 WIB 8 Des → NY, tutup 8 Des WIB
+    row('2026-12-07T22:30:00', '2026-12-07T23:00:00', -1),  // 20:30 UTC = 03:30 WIB → di luar sesi
+    row('2026-11-30T03:00:00', '2026-11-30T04:00:00', 50),  // bulan lalu: tidak masuk kalender Desember
+  ];
+  const now = Date.parse('2026-12-08T05:00:00Z');
+  const r = stats.summarize(rows, { now, offsetSec: 7200, days: 30 });
+  const by = Object.fromEntries(r.period.sessions.map(x => [x.key, [x.trades, x.pnl]]));
+  assert.deepStrictEqual(by, { asia: [2, 60], london: [1, -4], ny: [2, 9], off: [1, -1] });
+  assert.strictEqual(r.calendar.month, '2026-12');
+  assert.deepStrictEqual(r.calendar.days, { '2026-12-07': { pnl: 6, trades: 2, wins: 1 }, '2026-12-08': { pnl: 8, trades: 3, wins: 2 } });
+  assert.deepStrictEqual([r.calendar.pnl, r.calendar.trades, r.calendar.green, r.calendar.red], [14, 5, 2, 0]);
+  assert.strictEqual(stats.summarize(rows, { now, offsetSec: 7200, month: '2026-11' }).calendar.pnl, 50);
+  assert.strictEqual(stats.monthStart('2026-12'), Date.parse('2026-11-30T17:00:00Z'));
 });
 
 (async () => {

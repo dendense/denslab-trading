@@ -20,7 +20,7 @@ Keputusan yang mengikat ada di [DECISIONS.md](DECISIONS.md): D-12 sampai D-16.
 
 ```
 ┌ Tab chart (simbol / TF)  ·  + tab baru            [DEMO] [Pilih akun MT5 ▾] ◐ ┐
-├ Toolbar: simbol, sumber (Bybit/MT5), TF, harga, EMA                ┬ Chat agent ┤
+├ Toolbar: simbol, sumber (Bybit/MT5), TF, harga, EMA, Sesi, FVG     ┬ Chat agent ┤
 │ Rail │ Chart: candle, EMA 50/100/200, volume, plan, gambar, alert  │ (thread,   │
 │                                                                    │  model,    │
 ├ Dock: Trade · Plans · Alerts · Auto · Journal · Runs               │  tools)    │
@@ -30,7 +30,10 @@ Keputusan yang mengikat ada di [DECISIONS.md](DECISIONS.md): D-12 sampai D-16.
 | Bagian | Isi |
 |---|---|
 | Tab chart | Simbol Bybit (`BTCUSDT`) atau MT5 (`XAUUSDm`). Sumber ditebak dari nama: akhiran USDT/USDC/PERP = Bybit, selainnya = MT5 |
-| Chart | Waktu WIB. Plan: zona entry (oranye), SL (merah), TP (cyan), invalidasi. Gambar agent dan manual: garis, zona, trendline/panah, rectangle, fibonacci, label. Alert: garis putus-putus kuning |
+| Chart | Waktu WIB. Plan: zona entry (oranye), SL (merah), TP (cyan), invalidasi. Gambar agent dan manual: garis, zona, trendline/panah, rectangle, fibonacci, label. Alert: garis putus-putus kuning. Posisi/order MT5 berjalan: garis entry (hijau buy / oranye sell), SL, TP |
+| Sesi | Tombol **Sesi**: box tipis per sesi (Asia 07:00–13:59, London 14:00–20:29, NY 20:30–03:00 WIB), tinggi = high/low sesi, hanya TF ≤ 1 jam |
+| FVG | Tombol **FVG 15M/30M/1H/4H**: zona Fair Value Gap (pola 3 candle) yang belum terisi penuh, 10 terbaru per TF, memanjang ke kanan. TF lebih kecil dari chart dinonaktifkan. Diperbarui tiap 60 detik |
+| History | Geser chart ke ujung kiri untuk memuat 1000 candle sebelumnya (Bybit dan MT5), maks 20.000 candle. EMA dihitung ulang di browser atas seluruh history |
 | Rail kiri | Tools gambar manual (lihat di bawah) |
 | Chat | Thread tersimpan; model Claude (Opus/Sonnet/Haiku) dan/atau ChatGPT (GPT-6.2 Sol/Astra, GPT-6 Luna) sesuai pilihan setup; ganti provider di tengah thread menempel riwayat singkat ke sesi baru; "Memakai N tool" bisa dibuka untuk melihat tool yang dipanggil |
 | Trade | Proposal order dari agent (Konfirmasi/Tolak) + posisi dan order terbuka di akun MT5 |
@@ -39,6 +42,7 @@ Keputusan yang mengikat ada di [DECISIONS.md](DECISIONS.md): D-12 sampai D-16.
 | Auto | Nyala/mati auto trading demo, pengaturan risiko, log eksekusi |
 | Journal | Catatan kamu, agent, dan auto trader |
 | Runs | Riwayat run agent: tools, turn, durasi, token, estimasi biaya |
+| Statistik | Tombol grafik di kanan atas: balance, PnL hari ini, winrate 7/30/90 hari, entry per sesi (jam buka posisi WIB; 03:00–06:59 = di luar sesi), kalender PnL harian per bulan (hari WIB saat posisi ditutup, ‹ › ganti bulan, maks 24 bulan ke belakang) |
 
 ## Tools gambar (rail kiri)
 
@@ -50,7 +54,7 @@ Keputusan yang mengikat ada di [DECISIONS.md](DECISIONS.md): D-12 sampai D-16.
 | Garis horizontal | `H` | Klik di level harga (ada label di sumbu harga) |
 | Garis vertikal | `L` | Klik di waktu |
 | Rectangle | `R` | Klik satu sudut, lalu sudut seberangnya |
-| Fibonacci | `F` | Klik swing awal (level 1), lalu swing akhir (level 0); level 0 · 0.236 · 0.382 · 0.5 · 0.618 · 0.786 · 1 |
+| Fibonacci | `F` | Klik swing awal (level 1), lalu swing akhir (level 0); level 0 · 0.236 · 0.382 · 0.5 · 0.618 · 0.786 · 1 · 1.382 · 1.618, label di kanan; 0.5/0.618/1.618 merah |
 | Teks | `X` | Klik posisi, ketik, Enter |
 | Ukur | `M` | Klik dua titik: selisih harga, %, dan jumlah bar (tidak disimpan) |
 | Warna | — | Warna untuk gambar berikutnya |
@@ -201,7 +205,9 @@ Kode: `lib/autotrade.js` (fungsi murni `decide()` dan `sizeLots()`, plus `tick()
 | `GET /api/mt5/tools` | Daftar tool MCP MT5 (untuk inspeksi) |
 | `GET /api/mt5/account` | Akun + posisi + order |
 | `POST /api/mt5/close` | Close satu posisi (`ticket`, `symbol`); hanya dari panel, dicatat ke Journal |
-| `GET /api/mt5/stats?days=30` | Modal Statistik: balance, PnL hari ini (WIB, realized + floating), winrate N hari dari riwayat posisi (`lib/stats.js`) |
+| `GET /api/mt5/stats?days=30&month=2026-12` | Modal Statistik: balance, PnL hari ini (WIB, realized + floating), winrate dan entry per sesi N hari, kalender PnL bulan `month` (`lib/stats.js`) |
+| `GET /api/candles?symbol=&interval=&before=<unix>&source=mt5` | History chart: maks 1000 candle sebelum `before` |
+| `GET /api/fvg?symbol=&tfs=15,30,60,240&source=mt5` | FVG belum terisi per TF (`lib/fvg.js`) |
 | `GET /api/mt5/accounts` | Daftar akun dari riwayat login + akun aktif |
 | `POST /api/mt5/switch` | Ganti akun (`login`, `server`) |
 | `GET /api/auto` · `POST /api/auto` | Status/log auto trading; ubah `enabled`, `riskPct`, `maxPositions`, `maxDailyLossPct` |

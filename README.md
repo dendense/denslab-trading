@@ -11,7 +11,7 @@
   <img alt="version v0.1.0" src="https://img.shields.io/badge/version-v0.1.0-3b82f6">
   <img alt="Node.js 18+" src="https://img.shields.io/badge/node-%E2%89%A518-2ebd85?logo=nodedotjs&logoColor=white">
   <img alt="0 dependencies" src="https://img.shields.io/badge/dependencies-0-2ebd85">
-  <img alt="79 tests passing" src="https://img.shields.io/badge/tests-79%20lulus-2ebd85">
+  <img alt="98 tests passing" src="https://img.shields.io/badge/tests-98%20lulus-2ebd85">
   <img alt="Claude Code agent" src="https://img.shields.io/badge/agent-Claude%20Code-D97757?logo=anthropic&logoColor=white">
   <img alt="MetaTrader 5 MCP" src="https://img.shields.io/badge/MetaTrader%205-MCP-0b5394">
   <img alt="data Bybit and MT5" src="https://img.shields.io/badge/data-Bybit%20%C2%B7%20MT5-f0b90b">
@@ -23,11 +23,11 @@ Membaca chart lewat screenshot membakar token, dan AI tetap menebak angka dari p
 **Denslab Trading** adalah meja trading yang berjalan **lokal** di komputermu. Dashboard analisa (Bybit, BBMA OA, paper trading) berdampingan dengan **Desk**: chart MetaTrader 5 atau Bybit dan agent Claude yang membaca *data* chart lewat tools. Agent mencari berita, menggambar plan di chart, memasang alert, dan menyiapkan proposal order. Order ke akun real hanya terkirim setelah kamu klik **Konfirmasi**. Auto trading hanya jalan di akun **demo**. Tidak ada dependensi npm: cukup `npm start`.
 
 <p align="center">
-  <img src="docs/assets/showcase-desk.svg" alt="Halaman Desk: chart XAUUSD H1 dengan zona sell, SL, TP1, garis invalidasi, alert dan panah skenario yang digambar agent; dock Plans dengan toggle auto demo; panel chat agent di kanan" width="100%">
+  <img src="docs/assets/desk.png" alt="Halaman Desk: chart XAUUSDT M15 dengan box sesi Asia/London/NY, box FVG 1H dan 4H, fibonacci dengan label di kanan, EMA 50/100/200; dock Plans; panel chat agent Hana di kanan" width="100%">
 </p>
 <p align="center">
-  <sub><b>Desk</b>: agent membaca D1/H4/H1 sebagai angka, menulis skenario, lalu menyimpan <b>Plan #12</b> dan menggambarnya di chart. Data dalam gambar fiktif.
-  <a href="docs/DESK.md">Panduan Desk</a> · <a href="public/desk.js">Source</a></sub>
+  <sub><b>Desk</b>: chart XAUUSDT M15 dengan box sesi Asia · London · NY, FVG 1H/4H yang belum terisi, dan fibonacci. Agent Hana di kanan membaca chart sebagai angka.
+  Data chart asli Bybit; akun MT5 di gambar fiktif. <a href="docs/DESK.md">Panduan Desk</a> · <a href="public/desk.js">Source</a></sub>
 </p>
 
 <p align="center">
@@ -42,8 +42,9 @@ Membaca chart lewat screenshot membakar token, dan AI tetap menebak angka dari p
 ## Isi
 
 - **Dashboard analisa** (`/`): candlestick live Bybit dengan EMA 20/50/200, VWAP, support/resistance, statistik 24 jam + funding, bias teknikal -6..+6 dengan alasan per poin, overlay **BBMA OA** (Extreme, MHV, re-entry, cek multi-timeframe), rencana level, dan pembatas sesi Tokyo/London/New York (WIB).
-- **Desk + agent Hana** (`/desk`): tab chart, chat dengan **Hana**, trader profesional (fundamental, fisikal, teknikal) yang personanya diatur di [`agent/SOUL.md`](agent/SOUL.md) dan hanya memproses topik trading. Sebelum memberi entry model, Hana membaca kalender ForexFactory dan berita bisnis. Berjalan lewat `claude -p` (akun Claude milikmu) atau `codex exec` (akun ChatGPT milikmu), dengan 16 tools yang memberi agent **angka** (OHLCV ringkas, indikator, struktur HH/LH/HL/LL), bukan gambar. Plan, zona, panah, dan label digambar langsung di chart.
+- **Desk + agent Hana** (`/desk`): tab chart, chat dengan **Hana**, trader profesional (fundamental, fisikal, teknikal) yang personanya diatur di [`agent/SOUL.md`](agent/SOUL.md) dan hanya memproses topik trading. Sebelum memberi entry model, Hana membaca kalender ForexFactory dan berita bisnis. Berjalan lewat `claude -p` (akun Claude milikmu) atau `codex exec` (akun ChatGPT milikmu), dengan 16 tools yang memberi agent **angka** (OHLCV ringkas, indikator, struktur HH/LH/HL/LL), bukan gambar. Plan, zona, panah, dan label digambar langsung di chart. Chart punya box sesi Asia/London/NY, box **FVG** 15M/30M/1H/4H, fibonacci dengan ekstensi 1.382/1.618, penanda entry/SL/TP posisi berjalan, dan history yang dimuat otomatis saat chart digeser ke kiri.
 - **MetaTrader 5 lewat MCP bawaan**: chart broker (mis. `XAUUSDm`, `USTECm`), saldo/equity/margin, posisi, dan pemilih akun dari riwayat login terminal. Hanya 22 tool MT5 read-only yang diizinkan.
+- **Statistik akun**: balance, PnL hari ini, winrate, jumlah entry per sesi, dan kalender PnL harian dari riwayat posisi MT5.
 - **Order dengan rem**: proposal order wajib SL, kedaluwarsa 15 menit, dicek `trade_check_*` (fail-closed), dan baru terkirim setelah kamu klik Konfirmasi.
 - **Auto trading khusus demo**: plan yang ditandai "Ikut" dieksekusi saat harga masuk zona, dengan lot dari risiko %, maks posisi, dan batas rugi harian. Jeda otomatis di akun real.
 - **Paper trading**: limit entry virtual dipantau tiap menit, hasil SL/TP tercatat dengan fee, leverage, dan estimasi likuidasi.
@@ -105,7 +106,7 @@ Pengaturan manual, izin trading, dan troubleshooting ada di [docs/DESK.md](docs/
 npm test
 ```
 
-Isinya 79 tes: paper trading, risiko/tier, Desk (validasi, tools, MCP stdio, argumen agent), auto trading demo, dan wizard setup.
+Isinya 98 tes: paper trading, risiko/tier, Desk (validasi, tools, MCP stdio, argumen agent, FVG, statistik sesi/kalender), auto trading demo, dan wizard setup.
 
 ---
 
@@ -155,7 +156,14 @@ flowchart LR
 | **Agent terkunci** | `claude -p` dengan system prompt sendiri. Hanya tools Denslab + WebSearch/WebFetch: tanpa shell, tanpa file, tanpa `.env` |
 | **Meja** | Plan (zona, SL, TP1/TP2, invalidasi), alert harga, journal, riwayat run dengan token/biaya, dan rail tools gambar: trendline, panah, garis horizontal/vertikal, rectangle, fibonacci, teks, ukur, penghapus |
 | **MetaTrader 5** | MCP bawaan terminal (`127.0.0.1:22346`, Bearer `MT5_MCP_TOKEN`). Dari 104 tool MT5, server hanya mengizinkan 22 yang read-only; tool file, web, chart, service, dan trade tidak pernah dipanggil untuk agent |
+| **Chart** | Box sesi Asia 07:00–13:59, London 14:00–20:29, NY 20:30–03:00 WIB (TF ≤ 1 jam). Box FVG 15M/30M/1H/4H yang belum terisi penuh, bisa dinyalakan per TF. Fibonacci 0–1.618 dengan label di kanan. Garis entry/SL/TP posisi dan order MT5 yang berjalan. Geser ke kiri untuk memuat 1000 candle sebelumnya (sampai 20.000) |
+| **Statistik akun** | Tombol grafik di kanan atas: balance, PnL hari ini, winrate 7/30/90 hari, entry per sesi (jam buka posisi, WIB) dan kalender PnL harian per bulan |
 | **Order ke akun real** | Tidak pernah otomatis. Proposal wajib SL, kedaluwarsa 15 menit, dicek `trade_check_*` (fail-closed), dan dikirim setelah kamu klik Konfirmasi |
+
+<p align="center">
+  <img src="docs/assets/desk-stats.png" alt="Modal Statistik akun MT5: balance, PnL hari ini, winrate, tabel entry per sesi Asia/London/New York, dan kalender PnL Desember" width="100%">
+</p>
+<p align="center"><sub><b>Statistik akun</b>: entry per sesi dan kalender PnL harian. Angka akun di gambar fiktif.</sub></p>
 
 Kode: `agent/SOUL.md` (persona Hana), `lib/desk-tools.js` (tools), `lib/calendar.js` (ForexFactory), `bot/desk-mcp.js` (MCP stdio), `lib/agent.js` (runner + aturan tetap), `lib/mt5.js` (MT5).
 
@@ -269,6 +277,8 @@ lib/
   mt5.js             Client MCP MT5: whitelist read-only, candle/quote/akun/posisi, kirim order
   mt5-accounts.js    Daftar akun dari riwayat login MT5 + ganti akun (restart terminal)
   autotrade.js       Auto trading khusus demo: eksekusi plan MT5
+  stats.js           Statistik akun MT5: PnL harian, winrate, entry per sesi, kalender PnL
+  fvg.js             Deteksi Fair Value Gap (pola 3 candle) yang belum terisi
 public/
   index.html, app.js Dashboard (desain flat)
   desk.html, desk.js Desk: chart + gambar agent, chat, dock, pemilih akun
@@ -294,7 +304,8 @@ test/
 scripts/
   setup.js           Wizard `npm run setup`: Node, provider AI (Claude/ChatGPT) + model, token MCP MT5
   launchagent.sh     Server sebagai LaunchAgent macOS
-  readme-assets.js   Gambar README
+  readme-assets.js   Header README (SVG)
+  readme-shots.js    Screenshot README lewat Chrome headless (data akun MT5 diganti fiktif)
 data/                Data lokal: paper, bot, desk, agent (tidak masuk git)
 docs/                HANDOFF, DECISIONS, DESK (panduan Desk), riset UI/UX
 ```
@@ -304,6 +315,8 @@ docs/                HANDOFF, DECISIONS, DESK (panduan Desk), riset UI/UX
 | Endpoint | Fungsi |
 |---|---|
 | `GET /api/analysis?symbol=BTCUSDT&interval=5` | Candle, analisis, BBMA, dan rencana level |
+| `GET /api/candles?symbol=BTCUSDT&interval=15&before=<unix>` | History chart: maks 1000 candle sebelum waktu `before` (`source=mt5` untuk MT5) |
+| `GET /api/fvg?symbol=BTCUSDT&tfs=15,30,60,240` | FVG yang belum terisi per timeframe (10 terbaru per TF) |
 | `GET /api/ticker?symbol=BTCUSDT` | Statistik 24 jam, mark price, funding, open interest |
 | `GET /api/bot` | Status bot paper portofolio (hanya baca `data/bot/`) |
 | `GET /api/paper` | Akun, statistik, order, dan harga terakhir |
@@ -327,7 +340,7 @@ Endpoint `POST` hanya menerima `Content-Type: application/json` dan menolak `Ori
 
 **Dokumen kerja:** [docs/HANDOFF.md](docs/HANDOFF.md) (status & cara melanjutkan) · [docs/DESK.md](docs/DESK.md) (Desk, MT5, auto demo) · [docs/DECISIONS.md](docs/DECISIONS.md) (keputusan yang mengikat) · [docs/ui-ux-research.md](docs/ui-ux-research.md) (riset UI/UX).
 
-Aset README dibuat dengan `node scripts/readme-assets.js`. Angka di gambar showcase fiktif.
+Header README dibuat dengan `node scripts/readme-assets.js`. Screenshot dibuat dengan `node scripts/readme-shots.js` (server harus jalan): data chart asli Bybit, sedangkan akun, saldo, dan statistik MT5 diganti data fiktif sebelum diambil.
 
 - Kode proyek ini: belum ditentukan (tambahkan file `LICENSE` sesuai kebutuhan).
 - Chart memakai [TradingView Lightweight Charts™](https://github.com/tradingview/lightweight-charts) v4.1.3, © TradingView, Inc., berlisensi [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0). Salinan ada di `public/vendor/`. Sesuai ketentuannya, pertahankan atribusi ini.
